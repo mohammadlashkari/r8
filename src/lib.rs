@@ -2,7 +2,7 @@ use std::io::{self, Write};
 
 #[derive(Debug)]
 pub struct Cpu {
-    pub a: usize,
+    pub a: u8,
     pub mem: [usize; 65536],
     pub pc: usize,
 }
@@ -19,7 +19,13 @@ impl Default for Cpu {
 
 impl Cpu {
     pub fn step(&mut self) {
+        let opcode = self.mem.get(self.pc).copied().unwrap_or_default();
         self.pc = self.pc.wrapping_add(1);
+
+        // inc a
+        if opcode == 48 {
+            self.a = self.a.wrapping_add(1);
+        }
     }
 
     pub fn monitor(&mut self) -> io::Result<()> {
@@ -59,5 +65,22 @@ mod tests {
         assert_eq!(cpu.pc, 1, "wrong PC after step()");
         cpu.step();
         assert_eq!(cpu.pc, 2, "wrong PC after step()");
+    }
+
+    #[test]
+    fn inc_instruction_increments_a() {
+        let mut cpu = Cpu::default();
+        cpu.mem[0] = 48;
+        cpu.step();
+        assert_eq!(cpu.a, 1, "wrong A after `inc a`");
+    }
+
+    #[test]
+    fn a_wraps_around_from_255_to_0() {
+        let mut cpu = Cpu::default();
+        cpu.a = 255;
+        cpu.mem[0] = 48;
+        cpu.step();
+        assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
     }
 }
