@@ -1,5 +1,8 @@
+use std::io::{self, Write};
+
 #[derive(Debug)]
 pub struct Cpu {
+    pub a: usize,
     pub mem: [usize; 65536],
     pub pc: usize,
 }
@@ -7,6 +10,7 @@ pub struct Cpu {
 impl Default for Cpu {
     fn default() -> Self {
         Self {
+            a: 0,
             mem: [0; 65536],
             pc: 0,
         }
@@ -17,6 +21,23 @@ impl Cpu {
     pub fn step(&mut self) {
         self.pc = self.pc.wrapping_add(1);
     }
+
+    pub fn monitor(&mut self) -> io::Result<()> {
+        println!("   PC  A");
+        let mut buf = String::new();
+        loop {
+            print!("{:05} {:02} >", self.pc, self.a);
+            io::stdout().flush()?;
+
+            if io::stdin().read_line(&mut buf)? == 0 {
+                break;
+            }
+            self.step();
+            buf.clear();
+        }
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -26,6 +47,7 @@ mod tests {
     #[test]
     fn default_correctly_initialises_cpu() {
         let cpu = Cpu::default();
+        assert_eq!(cpu.a, 0, "wrong initial A");
         assert_eq!(cpu.pc, 0, "wrong initial PC");
         assert_eq!(*cpu.mem.first().unwrap(), 0, "wrong memory contents");
     }
