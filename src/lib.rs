@@ -1,0 +1,41 @@
+#[derive(Debug)]
+pub struct Cpu {
+    pub mem: [usize; 65536],
+    pub pc: usize,
+}
+
+impl Default for Cpu {
+    fn default() -> Self {
+        Self {
+            mem: [0; 65536],
+            pc: 0,
+        }
+    }
+}
+
+impl Cpu {
+    pub fn step(&mut self) {
+        self.pc = self.pc.wrapping_add(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_correctly_initialises_cpu() {
+        let cpu = Cpu::default();
+        assert_eq!(cpu.pc, 0, "wrong initial PC");
+        assert_eq!(*cpu.mem.first().unwrap(), 0, "wrong memory contents");
+    }
+
+    #[test]
+    fn step_increments_pc() {
+        let mut cpu = Cpu::default();
+        cpu.step();
+        assert_eq!(cpu.pc, 1, "wrong PC after step()");
+        cpu.step();
+        assert_eq!(cpu.pc, 2, "wrong PC after step()");
+    }
+}
