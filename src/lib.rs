@@ -3,8 +3,8 @@ use std::io::{self, Write};
 #[derive(Debug)]
 pub struct Cpu {
     pub a: u8,
-    pub mem: [usize; 65536],
-    pub pc: usize,
+    pub mem: [u8; 65536],
+    pub pc: u16,
 }
 
 impl Default for Cpu {
@@ -19,7 +19,9 @@ impl Default for Cpu {
 
 impl Cpu {
     pub fn step(&mut self) {
-        let opcode = self.mem.get(self.pc).copied().unwrap_or_default();
+        let addr = usize::from(self.pc);
+        let opcode = self.mem.get(addr).copied().unwrap_or_default();
+
         self.pc = self.pc.wrapping_add(1);
 
         // inc a
@@ -82,5 +84,20 @@ mod tests {
         cpu.mem[0] = 48;
         cpu.step();
         assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
+    }
+
+    #[test]
+    fn pc_wraps_around_from_65535_to_0() {
+        let mut cpu = Cpu::default();
+        cpu.pc = 65_535;
+        cpu.step();
+        assert_eq!(cpu.pc, 0, "wrong PC after 65_535");
+    }
+
+    #[test]
+    fn memory_is_bytes() {
+        let mut cpu = Cpu::default();
+        cpu.mem[0] = 0_u8;
+        assert_eq!(cpu.mem[0], 0, "wrong memory contents");
     }
 }
