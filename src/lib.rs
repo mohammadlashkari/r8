@@ -114,13 +114,26 @@ impl Cpu {
         Ok(())
     }
 
+    pub fn disassemble(code: u8) -> &'static str {
+        match code {
+            INC_A => "inc a",
+            DEC_A => "dec a",
+            HALT => "halt",
+            _ => "???",
+        }
+    }
+
     pub fn monitor_program(&mut self, program: &[u8]) -> Result<()> {
         self.load_program(program)?;
 
-        println!("   PC  A Z");
+        println!("   PC  A Z | NEXT");
         let mut buf = String::new();
         loop {
-            print!("{:05} {:02} {} >", self.pc, self.a, self.zero as u8);
+            let instruction = Self::disassemble(self.mem[usize::from(self.pc)]);
+            print!(
+                "{:05} {:02} {} | {} >",
+                self.pc, self.a, self.zero as u8, instruction,
+            );
             io::stdout().flush()?;
 
             if io::stdin().read_line(&mut buf)? == 0 {
@@ -267,5 +280,36 @@ mod tests {
         let mut cpu = Cpu::default();
         cpu.run_program(&[LD_A, 1, BEQ, 1, HALT, HALT]).unwrap();
         assert_eq!(cpu.pc, 5, "wrong PC");
+    }
+
+    #[test]
+    fn disassemble_correctly_disassembles_code() {
+        struct Case {
+            code: u8,
+            source: &'static str,
+        }
+        let cases = &[
+            Case {
+                code: 48,
+                source: "inc a",
+            },
+            Case {
+                code: 64,
+                source: "dec a",
+            },
+            Case {
+                code: 0,
+                source: "halt",
+            },
+        ];
+
+        for c in cases {
+            assert_eq!(
+                Cpu::disassemble(c.code),
+                c.source,
+                "wrong disassembly {}",
+                c.code
+            )
+        }
     }
 }
