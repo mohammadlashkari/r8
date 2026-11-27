@@ -8,6 +8,7 @@ pub const ADD_A: u8 = 80;
 pub const LD_A: u8 = 16;
 pub const JMP: u8 = 247;
 pub const BRA: u8 = 240;
+pub const BEQ: u8 = 241;
 pub const HALT: u8 = 0;
 
 #[derive(Debug)]
@@ -15,6 +16,7 @@ pub struct Cpu {
     pub a: u8,
     pub mem: [u8; MEM_LEN],
     pub pc: u16,
+    pub zero: bool,
 }
 
 impl Default for Cpu {
@@ -23,6 +25,7 @@ impl Default for Cpu {
             a: 0,
             mem: [0; MEM_LEN],
             pc: 0,
+            zero: false,
         }
     }
 }
@@ -42,15 +45,23 @@ impl Cpu {
     pub fn step(&mut self) -> Result<bool> {
         let opcode = self.fetch();
         match opcode {
-            INC_A => self.a = self.a.wrapping_add(1),
-            DEC_A => self.a = self.a.wrapping_sub(1),
+            INC_A => {
+                self.a = self.a.wrapping_add(1);
+                self.set_zero_if_accumulator_is_zero();
+            }
+            DEC_A => {
+                self.a = self.a.wrapping_sub(1);
+                self.set_zero_if_accumulator_is_zero();
+            }
             LD_A => {
                 let operand = self.fetch();
                 self.a = operand;
+                self.set_zero_if_accumulator_is_zero();
             }
             ADD_A => {
                 let operand = self.fetch();
                 self.a = self.a.wrapping_add(operand);
+                self.set_zero_if_accumulator_is_zero();
             }
             JMP => {
                 let addr_lo = self.fetch();
@@ -61,6 +72,12 @@ impl Cpu {
             BRA => {
                 let displacement = self.fetch();
                 self.pc = self.pc.wrapping_add(u16::from(displacement));
+            }
+            BEQ => {
+                let displacement = self.fetch();
+                if self.zero {
+                    self.pc = self.pc.wrapping_add(u16::from(displacement));
+                }
             }
             HALT => return Ok(false),
             other => bail!(
@@ -79,6 +96,12 @@ impl Cpu {
         value
     }
 
+    fn set_zero_if_accumulator_is_zero(&mut self) {
+        if self.a == 0 {
+            self.zero = true;
+        }
+    }
+
     fn load_program(&mut self, program: &[u8]) -> Result<()> {
         let mem = self
             .mem
@@ -94,10 +117,10 @@ impl Cpu {
     pub fn monitor_program(&mut self, program: &[u8]) -> Result<()> {
         self.load_program(program)?;
 
-        println!("   PC  A");
+        println!("   PC  A Z");
         let mut buf = String::new();
         loop {
-            print!("{:05} {:02} >", self.pc, self.a);
+            print!("{:05} {:02} {} >", self.pc, self.a, self.zero as u8);
             io::stdout().flush()?;
 
             if io::stdin().read_line(&mut buf)? == 0 {
@@ -123,6 +146,7 @@ mod tests {
         let cpu = Cpu::default();
         assert_eq!(cpu.a, 0, "wrong initial A");
         assert_eq!(cpu.pc, 0, "wrong initial PC");
+        assert_eq!(cpu.zero, false, "wrong initial ZERO flag");
         assert_eq!(*cpu.mem.first().unwrap(), 0, "wrong memory contents");
     }
 
@@ -229,5 +253,19 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cpu.pc, 4, "wrong PC after `bra 1`");
+    }
+
+    #[test]
+    fn zero_flag_is_set_if_accumulator_is_zero() {
+        let mut cpu = Cpu::default();
+        cpu.run_program(&[INC_A, DEC_A, HALT]).unwrap();
+        assert_eq!(cpu.zero, true, "wrong ZERO flag");
+    }
+
+    #[test]
+    fn beq_does_not_take_branch_if_zero_flag_clear() {
+        let mut cpu = Cpu::default();
+        cpu.run_program(&[LD_A, 1, BEQ, 1, HALT, HALT]).unwrap();
+        assert_eq!(cpu.pc, 5, "wrong PC");
     }
 }
