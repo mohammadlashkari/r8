@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use std::io::{self, Write};
 
-pub const MEM_LEN: usize = 65_535;
+pub const MEM_LEN: usize = 65_536;
 pub const INC_A: u8 = 48;
 pub const DEC_A: u8 = 64;
 pub const ADD_A: u8 = 80;
