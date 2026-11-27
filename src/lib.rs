@@ -1,7 +1,7 @@
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use std::io::{self, Write};
 
-pub const MEM_LEN: usize = 65_536;
+pub const MEM_LEN: usize = u16::MAX as usize + 1;
 pub const INC_A: u8 = 48;
 pub const DEC_A: u8 = 64;
 pub const ADD_A: u8 = 80;
@@ -29,16 +29,16 @@ impl Default for Cpu {
 impl Cpu {
     pub fn run_program(&mut self, program: &[u8]) -> Result<()> {
         self.load_program(program)?;
-        self.pc = 0;
-        self.run();
+        self.run()?;
         Ok(())
     }
 
-    pub fn run(&mut self) {
-        while self.step() {}
+    pub fn run(&mut self) -> Result<()> {
+        while self.step()? {}
+        Ok(())
     }
 
-    pub fn step(&mut self) -> bool {
+    pub fn step(&mut self) -> Result<bool> {
         let opcode = self.fetch();
         match opcode {
             INC_A => self.a = self.a.wrapping_add(1),
@@ -57,16 +57,19 @@ impl Cpu {
                 let addr = u16::from_le_bytes([addr_lo, addr_hi]);
                 self.pc = addr;
             }
-            HALT => return false,
-            _ => {}
+            HALT => return Ok(false),
+            other => bail!(
+                "illegal opcode {other} at address {}",
+                self.pc.wrapping_sub(1)
+            ),
         }
 
-        true
+        Ok(true)
     }
 
     fn fetch(&mut self) -> u8 {
-        let address = usize::from(self.pc);
-        let value = self.mem.get(address).copied().unwrap_or_default();
+        // Never out of bounds: MEM_LEN covers the whole u16 range.
+        let value = self.mem[usize::from(self.pc)];
         self.pc = self.pc.wrapping_add(1);
         value
     }
@@ -78,6 +81,7 @@ impl Cpu {
             .context("program too long")?;
 
         mem.copy_from_slice(program);
+        self.pc = 0;
 
         Ok(())
     }
@@ -94,7 +98,10 @@ impl Cpu {
             if io::stdin().read_line(&mut buf)? == 0 {
                 break;
             }
-            self.step();
+            if !self.step()? {
+                println!("halted");
+                break;
+            }
             buf.clear();
         }
 
@@ -117,9 +124,9 @@ mod tests {
     #[test]
     fn step_increments_pc() {
         let mut cpu = Cpu::default();
-        cpu.step();
+        cpu.step().unwrap();
         assert_eq!(cpu.pc, 1, "wrong PC after step()");
-        cpu.step();
+        cpu.step().unwrap();
         assert_eq!(cpu.pc, 2, "wrong PC after step()");
     }
 
@@ -127,21 +134,22 @@ mod tests {
     fn inc_instruction_increments_a() {
         let mut cpu = Cpu::default();
         cpu.run_program(&[INC_A, HALT]).unwrap();
-        cpu.step();
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
     }
 
     #[test]
     fn dec_instruction_decrements_a() {
         let mut cpu = Cpu::default();
-        cpu.run_program(&[INC_A, INC_A, DEC_A]).unwrap();
+        cpu.run_program(&[INC_A, INC_A, DEC_A, HALT]).unwrap();
         assert_eq!(cpu.a, 1, "wrong A after `dec a`");
     }
 
     #[test]
     fn a_wraps_around_from_255_to_0() {
-        let mut cpu = Cpu::default();
-        cpu.a = 255;
+        let mut cpu = Cpu {
+            a: 255,
+            ..Default::default()
+        };
         cpu.run_program(&[INC_A, HALT]).unwrap();
         assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
     }
@@ -149,24 +157,18 @@ mod tests {
     #[test]
     fn a_wraps_around_from_0_to_255() {
         let mut cpu = Cpu::default();
-        cpu.a = 0;
         cpu.run_program(&[DEC_A, HALT]).unwrap();
         assert_eq!(cpu.a, 255, "wrong A after `dec a` below 0");
     }
 
     #[test]
     fn pc_wraps_around_from_65535_to_0() {
-        let mut cpu = Cpu::default();
-        cpu.pc = 65_535;
-        cpu.step();
+        let mut cpu = Cpu {
+            pc: 65_535,
+            ..Default::default()
+        };
+        cpu.step().unwrap();
         assert_eq!(cpu.pc, 0, "wrong PC after 65_535");
-    }
-
-    #[test]
-    fn memory_is_bytes() {
-        let mut cpu = Cpu::default();
-        cpu.mem[0] = 0_u8;
-        assert_eq!(cpu.mem[0], 0, "wrong memory contents");
     }
 
     #[test]
@@ -178,7 +180,7 @@ mod tests {
     }
 
     #[test]
-    fn ld_load_operand_to_a() {
+    fn ld_loads_operand_to_a() {
         let mut cpu = Cpu::default();
         cpu.run_program(&[LD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
@@ -187,17 +189,30 @@ mod tests {
 
     #[test]
     fn add_adds_operand_to_a() {
-        let mut cpu = Cpu::default();
-        cpu.a = 42;
+        let mut cpu = Cpu {
+            a: 42,
+            ..Default::default()
+        };
         cpu.run_program(&[ADD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 52, "wrong A after `add a, 10`");
         assert_eq!(cpu.pc, 3, "wrong PC after run()");
     }
 
     #[test]
-    fn jmt_jumps_to_new_address() {
+    fn jmp_jumps_to_new_address() {
         let mut cpu = Cpu::default();
         cpu.run_program(&[JMP, 4, 0, HALT, HALT]).unwrap();
         assert_eq!(cpu.pc, 5, "wrong PC after `jmp`");
+    }
+
+    #[test]
+    fn illegal_opcode_is_an_error() {
+        let mut cpu = Cpu::default();
+        let err = cpu.run_program(&[INC_A, 99, HALT]).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "illegal opcode 99 at address 1",
+            "wrong error for illegal opcode"
+        );
     }
 }
