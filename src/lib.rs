@@ -3,6 +3,7 @@ use std::io::{self, Write};
 pub const MEM_LEN: usize = 65_535;
 pub const ADD_A: u8 = 48;
 pub const DEC_A: u8 = 64;
+pub const LD_A: u8 = 16;
 pub const HALT: u8 = 0;
 
 #[derive(Debug)]
@@ -28,19 +29,26 @@ impl Cpu {
     }
 
     pub fn step(&mut self) -> bool {
-        let addr = usize::from(self.pc);
-        let opcode = self.mem.get(addr).copied().unwrap_or_default();
-
-        self.pc = self.pc.wrapping_add(1);
-
+        let opcode = self.fetch();
         match opcode {
             HALT => return false,
             ADD_A => self.a = self.a.wrapping_add(1),
             DEC_A => self.a = self.a.wrapping_sub(1),
+            LD_A => {
+                let operand = self.fetch();
+                self.a = operand;
+            }
             _ => {}
         }
 
         true
+    }
+
+    fn fetch(&mut self) -> u8 {
+        let address = usize::from(self.pc);
+        let value = self.mem.get(address).copied().unwrap_or_default();
+        self.pc = self.pc.wrapping_add(1);
+        value
     }
 
     pub fn monitor(&mut self) -> io::Result<()> {
@@ -138,5 +146,15 @@ mod tests {
         cpu.mem[1] = HALT;
         cpu.run();
         assert_eq!(cpu.pc, 2, "wrong PC after `halt`");
+    }
+
+    #[test]
+    fn ld_load_operand_to_a() {
+        let mut cpu = Cpu::default();
+        cpu.mem[0] = LD_A;
+        cpu.mem[1] = 10;
+        cpu.step();
+        assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
+        assert_eq!(cpu.pc, 2, "wrong PC after step()");
     }
 }
