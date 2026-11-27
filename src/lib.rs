@@ -1,8 +1,9 @@
 use std::io::{self, Write};
 
 pub const MEM_LEN: usize = 65_535;
-pub const ADD_A: u8 = 48;
+pub const INC_A: u8 = 48;
 pub const DEC_A: u8 = 64;
+pub const ADD_A: u8 = 80;
 pub const LD_A: u8 = 16;
 pub const HALT: u8 = 0;
 
@@ -32,11 +33,15 @@ impl Cpu {
         let opcode = self.fetch();
         match opcode {
             HALT => return false,
-            ADD_A => self.a = self.a.wrapping_add(1),
+            INC_A => self.a = self.a.wrapping_add(1),
             DEC_A => self.a = self.a.wrapping_sub(1),
             LD_A => {
                 let operand = self.fetch();
                 self.a = operand;
+            }
+            ADD_A => {
+                let operand = self.fetch();
+                self.a = self.a.wrapping_add(operand);
             }
             _ => {}
         }
@@ -93,7 +98,7 @@ mod tests {
     #[test]
     fn inc_instruction_increments_a() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = ADD_A;
+        cpu.mem[0] = INC_A;
         cpu.step();
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
     }
@@ -101,9 +106,9 @@ mod tests {
     #[test]
     fn dec_instruction_decrements_a() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = ADD_A;
+        cpu.mem[0] = INC_A;
         cpu.step();
-        cpu.mem[1] = ADD_A;
+        cpu.mem[1] = INC_A;
         cpu.step();
 
         cpu.mem[2] = DEC_A;
@@ -119,7 +124,7 @@ mod tests {
     fn a_wraps_around_from_255_to_0() {
         let mut cpu = Cpu::default();
         cpu.a = 255;
-        cpu.mem[0] = ADD_A;
+        cpu.mem[0] = INC_A;
         cpu.step();
         assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
     }
@@ -142,7 +147,7 @@ mod tests {
     #[test]
     fn run_runs_until_halt() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = ADD_A;
+        cpu.mem[0] = INC_A;
         cpu.mem[1] = HALT;
         cpu.run();
         assert_eq!(cpu.pc, 2, "wrong PC after `halt`");
@@ -156,5 +161,17 @@ mod tests {
         cpu.step();
         assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
         assert_eq!(cpu.pc, 2, "wrong PC after step()");
+    }
+
+    #[test]
+    fn add_adds_operand_to_a() {
+        let mut cpu = Cpu::default();
+        cpu.a = 42;
+        cpu.mem[0] = ADD_A;
+        cpu.mem[1] = 10;
+        cpu.mem[2] = HALT;
+        cpu.run();
+        assert_eq!(cpu.a, 52, "wrong A after `add a, 10`");
+        assert_eq!(cpu.pc, 3, "wrong PC after run()");
     }
 }
