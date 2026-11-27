@@ -1,9 +1,14 @@
 use std::io::{self, Write};
 
+pub const MEM_LEN: usize = 65_535;
+pub const ADD_A: u8 = 48;
+pub const DEC_A: u8 = 64;
+pub const HALT: u8 = 0;
+
 #[derive(Debug)]
 pub struct Cpu {
     pub a: u8,
-    pub mem: [u8; 65536],
+    pub mem: [u8; MEM_LEN],
     pub pc: u16,
 }
 
@@ -11,23 +16,31 @@ impl Default for Cpu {
     fn default() -> Self {
         Self {
             a: 0,
-            mem: [0; 65536],
+            mem: [0; MEM_LEN],
             pc: 0,
         }
     }
 }
 
 impl Cpu {
-    pub fn step(&mut self) {
+    pub fn run(&mut self) {
+        while self.step() {}
+    }
+
+    pub fn step(&mut self) -> bool {
         let addr = usize::from(self.pc);
         let opcode = self.mem.get(addr).copied().unwrap_or_default();
 
         self.pc = self.pc.wrapping_add(1);
 
-        // inc a
-        if opcode == 48 {
-            self.a = self.a.wrapping_add(1);
+        match opcode {
+            HALT => return false,
+            ADD_A => self.a = self.a.wrapping_add(1),
+            DEC_A => self.a = self.a.wrapping_sub(1),
+            _ => {}
         }
+
+        true
     }
 
     pub fn monitor(&mut self) -> io::Result<()> {
@@ -72,16 +85,33 @@ mod tests {
     #[test]
     fn inc_instruction_increments_a() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = 48;
+        cpu.mem[0] = ADD_A;
         cpu.step();
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
+    }
+
+    #[test]
+    fn dec_instruction_decrements_a() {
+        let mut cpu = Cpu::default();
+        cpu.mem[0] = ADD_A;
+        cpu.step();
+        cpu.mem[1] = ADD_A;
+        cpu.step();
+
+        cpu.mem[2] = DEC_A;
+        cpu.step();
+        assert_eq!(cpu.a, 1, "wrong A after `dec a`");
+
+        cpu.mem[3] = DEC_A;
+        cpu.step();
+        assert_eq!(cpu.a, 0, "wrong A after `dec a`");
     }
 
     #[test]
     fn a_wraps_around_from_255_to_0() {
         let mut cpu = Cpu::default();
         cpu.a = 255;
-        cpu.mem[0] = 48;
+        cpu.mem[0] = ADD_A;
         cpu.step();
         assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
     }
@@ -99,5 +129,14 @@ mod tests {
         let mut cpu = Cpu::default();
         cpu.mem[0] = 0_u8;
         assert_eq!(cpu.mem[0], 0, "wrong memory contents");
+    }
+
+    #[test]
+    fn run_runs_until_halt() {
+        let mut cpu = Cpu::default();
+        cpu.mem[0] = ADD_A;
+        cpu.mem[1] = HALT;
+        cpu.run();
+        assert_eq!(cpu.pc, 2, "wrong PC after `halt`");
     }
 }
