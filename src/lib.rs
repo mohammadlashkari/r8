@@ -47,21 +47,21 @@ impl Cpu {
         match opcode {
             INC_A => {
                 self.a = self.a.wrapping_add(1);
-                self.set_zero_if_accumulator_is_zero();
+                self.update_zero_flag();
             }
             DEC_A => {
                 self.a = self.a.wrapping_sub(1);
-                self.set_zero_if_accumulator_is_zero();
+                self.update_zero_flag();
             }
             LD_A => {
                 let operand = self.fetch();
                 self.a = operand;
-                self.set_zero_if_accumulator_is_zero();
+                self.update_zero_flag();
             }
             ADD_A => {
                 let operand = self.fetch();
                 self.a = self.a.wrapping_add(operand);
-                self.set_zero_if_accumulator_is_zero();
+                self.update_zero_flag();
             }
             JMP => {
                 let addr_lo = self.fetch();
@@ -90,16 +90,18 @@ impl Cpu {
     }
 
     fn fetch(&mut self) -> u8 {
-        // Never out of bounds: MEM_LEN covers the whole u16 range.
-        let value = self.mem[usize::from(self.pc)];
+        let value = self.peek();
         self.pc = self.pc.wrapping_add(1);
         value
     }
 
-    fn set_zero_if_accumulator_is_zero(&mut self) {
-        if self.a == 0 {
-            self.zero = true;
-        }
+    fn peek(&self) -> u8 {
+        // Never out of bounds: MEM_LEN covers the whole u16 range.
+        self.mem[usize::from(self.pc)]
+    }
+
+    fn update_zero_flag(&mut self) {
+        self.zero = self.a == 0;
     }
 
     fn load_program(&mut self, program: &[u8]) -> Result<()> {
@@ -129,10 +131,13 @@ impl Cpu {
         println!("   PC  A Z | NEXT");
         let mut buf = String::new();
         loop {
-            let instruction = Self::disassemble(self.mem[usize::from(self.pc)]);
+            let instruction = Self::disassemble(self.peek());
             print!(
                 "{:05} {:02} {} | {} >",
-                self.pc, self.a, self.zero as u8, instruction,
+                self.pc,
+                self.a,
+                u8::from(self.zero),
+                instruction,
             );
             io::stdout().flush()?;
 
@@ -272,7 +277,7 @@ mod tests {
     fn zero_flag_is_set_if_accumulator_is_zero() {
         let mut cpu = Cpu::default();
         cpu.run_program(&[INC_A, DEC_A, HALT]).unwrap();
-        assert_eq!(cpu.zero, true, "wrong ZERO flag");
+        assert!(cpu.zero, "wrong ZERO flag");
     }
 
     #[test]
