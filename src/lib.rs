@@ -7,6 +7,7 @@ pub const DEC_A: u8 = 64;
 pub const ADD_A: u8 = 80;
 pub const LD_A: u8 = 16;
 pub const JMP: u8 = 247;
+pub const BRA: u8 = 240;
 pub const HALT: u8 = 0;
 
 #[derive(Debug)]
@@ -56,6 +57,10 @@ impl Cpu {
                 let addr_hi = self.fetch();
                 let addr = u16::from_le_bytes([addr_lo, addr_hi]);
                 self.pc = addr;
+            }
+            BRA => {
+                let displacement = self.fetch();
+                self.pc = self.pc.wrapping_add(u16::from(displacement));
             }
             HALT => return Ok(false),
             other => bail!(
@@ -214,5 +219,15 @@ mod tests {
             "illegal opcode 99 at address 1",
             "wrong error for illegal opcode"
         );
+    }
+
+    #[test]
+    fn bra_always_branches() {
+        let mut cpu = Cpu::default();
+        cpu.run_program(&[
+            BRA, 1, HALT, HALT, // can't get here except by branching
+        ])
+        .unwrap();
+        assert_eq!(cpu.pc, 4, "wrong PC after `bra 1`");
     }
 }
