@@ -1,3 +1,4 @@
+use anyhow::{Context, Result};
 use std::io::{self, Write};
 
 pub const MEM_LEN: usize = 65_535;
@@ -25,6 +26,19 @@ impl Default for Cpu {
 }
 
 impl Cpu {
+    pub fn run_program(&mut self, program: &[u8]) -> Result<()> {
+        let mem = self
+            .mem
+            .get_mut(0..program.len())
+            .context("program too long")?;
+
+        mem.copy_from_slice(program);
+        self.pc = 0;
+
+        self.run();
+        Ok(())
+    }
+
     pub fn run(&mut self) {
         while self.step() {}
     }
@@ -32,7 +46,6 @@ impl Cpu {
     pub fn step(&mut self) -> bool {
         let opcode = self.fetch();
         match opcode {
-            HALT => return false,
             INC_A => self.a = self.a.wrapping_add(1),
             DEC_A => self.a = self.a.wrapping_sub(1),
             LD_A => {
@@ -43,6 +56,7 @@ impl Cpu {
                 let operand = self.fetch();
                 self.a = self.a.wrapping_add(operand);
             }
+            HALT => return false,
             _ => {}
         }
 
@@ -56,7 +70,7 @@ impl Cpu {
         value
     }
 
-    pub fn monitor(&mut self) -> io::Result<()> {
+    pub fn monitor(&mut self) -> Result<()> {
         println!("   PC  A");
         let mut buf = String::new();
         loop {
@@ -98,7 +112,7 @@ mod tests {
     #[test]
     fn inc_instruction_increments_a() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = INC_A;
+        cpu.run_program(&[INC_A, HALT]).unwrap();
         cpu.step();
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
     }
@@ -106,27 +120,24 @@ mod tests {
     #[test]
     fn dec_instruction_decrements_a() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = INC_A;
-        cpu.step();
-        cpu.mem[1] = INC_A;
-        cpu.step();
-
-        cpu.mem[2] = DEC_A;
-        cpu.step();
+        cpu.run_program(&[INC_A, INC_A, DEC_A]).unwrap();
         assert_eq!(cpu.a, 1, "wrong A after `dec a`");
-
-        cpu.mem[3] = DEC_A;
-        cpu.step();
-        assert_eq!(cpu.a, 0, "wrong A after `dec a`");
     }
 
     #[test]
     fn a_wraps_around_from_255_to_0() {
         let mut cpu = Cpu::default();
         cpu.a = 255;
-        cpu.mem[0] = INC_A;
-        cpu.step();
+        cpu.run_program(&[INC_A, HALT]).unwrap();
         assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
+    }
+
+    #[test]
+    fn a_wraps_around_from_0_to_255() {
+        let mut cpu = Cpu::default();
+        cpu.a = 0;
+        cpu.run_program(&[DEC_A, HALT]).unwrap();
+        assert_eq!(cpu.a, 255, "wrong A after `dec a` below 0");
     }
 
     #[test]
@@ -145,32 +156,26 @@ mod tests {
     }
 
     #[test]
-    fn run_runs_until_halt() {
+    fn run_runs_until_halted() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = INC_A;
-        cpu.mem[1] = HALT;
-        cpu.run();
-        assert_eq!(cpu.pc, 2, "wrong PC after `halt`");
+        cpu.run_program(&[INC_A, HALT]).unwrap();
+        assert_eq!(cpu.a, 1, "wrong A after `inc a`");
+        assert_eq!(cpu.pc, 2, "wrong PC after run()");
     }
 
     #[test]
     fn ld_load_operand_to_a() {
         let mut cpu = Cpu::default();
-        cpu.mem[0] = LD_A;
-        cpu.mem[1] = 10;
-        cpu.step();
+        cpu.run_program(&[LD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
-        assert_eq!(cpu.pc, 2, "wrong PC after step()");
+        assert_eq!(cpu.pc, 3, "wrong PC after run()");
     }
 
     #[test]
     fn add_adds_operand_to_a() {
         let mut cpu = Cpu::default();
         cpu.a = 42;
-        cpu.mem[0] = ADD_A;
-        cpu.mem[1] = 10;
-        cpu.mem[2] = HALT;
-        cpu.run();
+        cpu.run_program(&[ADD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 52, "wrong A after `add a, 10`");
         assert_eq!(cpu.pc, 3, "wrong PC after run()");
     }
