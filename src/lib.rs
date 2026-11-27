@@ -6,6 +6,7 @@ pub const INC_A: u8 = 48;
 pub const DEC_A: u8 = 64;
 pub const ADD_A: u8 = 80;
 pub const LD_A: u8 = 16;
+pub const JMP: u8 = 247;
 pub const HALT: u8 = 0;
 
 #[derive(Debug)]
@@ -27,14 +28,8 @@ impl Default for Cpu {
 
 impl Cpu {
     pub fn run_program(&mut self, program: &[u8]) -> Result<()> {
-        let mem = self
-            .mem
-            .get_mut(0..program.len())
-            .context("program too long")?;
-
-        mem.copy_from_slice(program);
+        self.load_program(program)?;
         self.pc = 0;
-
         self.run();
         Ok(())
     }
@@ -56,6 +51,12 @@ impl Cpu {
                 let operand = self.fetch();
                 self.a = self.a.wrapping_add(operand);
             }
+            JMP => {
+                let addr_lo = self.fetch();
+                let addr_hi = self.fetch();
+                let addr = u16::from_le_bytes([addr_lo, addr_hi]);
+                self.pc = addr;
+            }
             HALT => return false,
             _ => {}
         }
@@ -70,7 +71,20 @@ impl Cpu {
         value
     }
 
-    pub fn monitor(&mut self) -> Result<()> {
+    fn load_program(&mut self, program: &[u8]) -> Result<()> {
+        let mem = self
+            .mem
+            .get_mut(0..program.len())
+            .context("program too long")?;
+
+        mem.copy_from_slice(program);
+
+        Ok(())
+    }
+
+    pub fn monitor_program(&mut self, program: &[u8]) -> Result<()> {
+        self.load_program(program)?;
+
         println!("   PC  A");
         let mut buf = String::new();
         loop {
@@ -178,5 +192,12 @@ mod tests {
         cpu.run_program(&[ADD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 52, "wrong A after `add a, 10`");
         assert_eq!(cpu.pc, 3, "wrong PC after run()");
+    }
+
+    #[test]
+    fn jmt_jumps_to_new_address() {
+        let mut cpu = Cpu::default();
+        cpu.run_program(&[JMP, 4, 0, HALT, HALT]).unwrap();
+        assert_eq!(cpu.pc, 5, "wrong PC after `jmp`");
     }
 }

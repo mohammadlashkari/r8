@@ -3,10 +3,7 @@ use r8::Cpu;
 
 fn main() -> Result<()> {
     let mut cpu = Cpu::default();
-    cpu.mem[0] = 48;
-    cpu.mem[1] = 48;
-    cpu.mem[2] = 48;
-    cpu.monitor()?;
+    cpu.monitor_program(&[r8::INC_A, r8::JMP, 0, 0])?;
 
     Ok(())
 }
