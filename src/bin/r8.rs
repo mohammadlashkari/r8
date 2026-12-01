@@ -1,9 +1,15 @@
-use anyhow::Result;
-use r8::{self, HALT};
+use anyhow::{Context, Result, bail};
+use r8::Cpu;
+use std::env;
+use std::fs;
 
 fn main() -> Result<()> {
-    let mut cpu = r8::Cpu::default();
-    cpu.monitor_program(&[r8::INC_A, r8::DEC_A, HALT])?;
+    let Some(path) = env::args().nth(1) else {
+        bail!("usage: r8 <file>");
+    };
+    let program = fs::read(&path).with_context(|| format!("can't read {path}"))?;
+    let mut cpu = Cpu::default();
+    cpu.monitor_program(&program)?;
 
     Ok(())
 }

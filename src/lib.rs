@@ -120,7 +120,21 @@ impl Cpu {
         Ok(())
     }
 
-    pub fn disassemble(code: &[u8]) -> Result<String> {
+    pub fn disassemble_program(program: &[u8]) -> String {
+        let mut disasm = String::new();
+        let mut addr = 0;
+        while addr < program.len() {
+            let (text, size) = Cpu::disassemble(&program[addr..])
+                .unwrap_or_else(|_| (format!("??? {}", program[addr]), 1));
+
+            disasm.push_str(&format!("{addr:05} {text}\n"));
+            addr += size;
+        }
+
+        disasm
+    }
+
+    pub fn disassemble(code: &[u8]) -> Result<(String, usize)> {
         let (&opcode, rest) = code.split_first().context("no code to disassemble")?;
         let operand = |i: usize| {
             rest.get(i)
@@ -128,33 +142,38 @@ impl Cpu {
                 .with_context(|| format!("missing operand for opcode {opcode}"))
         };
 
-        let text = match opcode {
-            INC_A => "inc a".to_string(),
-            DEC_A => "dec a".to_string(),
-            HALT => "halt".to_string(),
-            LD_A => format!("ld a, {}", operand(0)?),
-            BEQ => format!("beq {}", operand(0)?),
-            JMP => format!("jmp {}", u16::from_le_bytes([operand(0)?, operand(1)?])),
-            ADD_A => format!("add a, {}", operand(0)?),
-            BRA => format!("bra {}", operand(0)?),
+        let instruction = match opcode {
+            INC_A => ("inc a".to_string(), 1),
+            DEC_A => ("dec a".to_string(), 1),
+            HALT => ("halt".to_string(), 1),
+            LD_A => (format!("ld a, {}", operand(0)?), 2),
+            BEQ => (format!("beq {}", operand(0)?), 2),
+            JMP => (
+                format!("jmp {}", u16::from_le_bytes([operand(0)?, operand(1)?])),
+                3,
+            ),
+            ADD_A => (format!("add a, {}", operand(0)?), 2),
+            BRA => (format!("bra {}", operand(0)?), 2),
             other => bail!("illegal opcode {other}"),
         };
 
-        Ok(text)
+        Ok(instruction)
     }
 
     pub fn monitor_program(&mut self, program: &[u8]) -> Result<()> {
         self.load_program(program)?;
 
-        println!("   PC  A Z | NEXT");
+        println!("   PC   A Z | NEXT");
         let mut buf = String::new();
         loop {
             // Next 3 bytes (longest instruction)
             let bytes = [0, 1, 2].map(|i| self.peek_at(i));
-            let instruction = Self::disassemble(&bytes).unwrap_or_else(|_| "???".to_string());
+            let instruction = Self::disassemble(&bytes)
+                .map(|(text, _)| text)
+                .unwrap_or_else(|_| "???".to_string());
 
             print!(
-                "{:05} {:02} {} | {} >",
+                "{:05} {:03} {} | {} >",
                 self.pc,
                 self.a,
                 u8::from(self.zero),
@@ -343,15 +362,16 @@ mod tests {
                 code: &[BRA, 10],
                 source: "bra 10",
             },
+            Case {
+                code: &[ADD_A, 5],
+                source: "add a, 5",
+            },
         ];
 
         for c in cases {
-            assert_eq!(
-                Cpu::disassemble(c.code).unwrap(),
-                c.source,
-                "wrong disassembly {:?}",
-                c.code
-            )
+            let (text, size) = Cpu::disassemble(c.code).unwrap();
+            assert_eq!(text, c.source, "wrong disassembly {:?}", c.code);
+            assert_eq!(size, c.code.len(), "wrong size {:?}", c.code);
         }
     }
 
@@ -380,5 +400,19 @@ mod tests {
             let err = Cpu::disassemble(c.code).unwrap_err();
             assert_eq!(err.to_string(), c.error, "wrong error for {:?}", c.code)
         }
+    }
+
+    #[test]
+    fn disassemble_program_lists_every_instruction() {
+        // 99 is an illegal opcode; the final LD_A is missing its operand.
+        let program = [LD_A, 10, JMP, 2, 1, HALT, 99, LD_A];
+        let want = "\
+00000 ld a, 10
+00002 jmp 258
+00005 halt
+00006 ??? 99
+00007 ??? 16
+";
+        assert_eq!(Cpu::disassemble_program(&program), want);
     }
 }
