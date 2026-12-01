@@ -96,8 +96,12 @@ impl Cpu {
     }
 
     fn peek(&self) -> u8 {
+        self.peek_at(0)
+    }
+
+    fn peek_at(&self, offset: u16) -> u8 {
         // Never out of bounds: MEM_LEN covers the whole u16 range.
-        self.mem[usize::from(self.pc)]
+        self.mem[usize::from(self.pc.wrapping_add(offset))]
     }
 
     fn update_zero_flag(&mut self) {
@@ -116,13 +120,27 @@ impl Cpu {
         Ok(())
     }
 
-    pub fn disassemble(code: u8) -> &'static str {
-        match code {
-            INC_A => "inc a",
-            DEC_A => "dec a",
-            HALT => "halt",
-            _ => "???",
-        }
+    pub fn disassemble(code: &[u8]) -> Result<String> {
+        let (&opcode, rest) = code.split_first().context("no code to disassemble")?;
+        let operand = |i: usize| {
+            rest.get(i)
+                .copied()
+                .with_context(|| format!("missing operand for opcode {opcode}"))
+        };
+
+        let text = match opcode {
+            INC_A => "inc a".to_string(),
+            DEC_A => "dec a".to_string(),
+            HALT => "halt".to_string(),
+            LD_A => format!("ld a, {}", operand(0)?),
+            BEQ => format!("beq {}", operand(0)?),
+            JMP => format!("jmp {}", u16::from_le_bytes([operand(0)?, operand(1)?])),
+            ADD_A => format!("add a, {}", operand(0)?),
+            BRA => format!("bra {}", operand(0)?),
+            other => bail!("illegal opcode {other}"),
+        };
+
+        Ok(text)
     }
 
     pub fn monitor_program(&mut self, program: &[u8]) -> Result<()> {
@@ -131,7 +149,10 @@ impl Cpu {
         println!("   PC  A Z | NEXT");
         let mut buf = String::new();
         loop {
-            let instruction = Self::disassemble(self.peek());
+            // Next 3 bytes (longest instruction)
+            let bytes = [0, 1, 2].map(|i| self.peek_at(i));
+            let instruction = Self::disassemble(&bytes).unwrap_or_else(|_| "???".to_string());
+
             print!(
                 "{:05} {:02} {} | {} >",
                 self.pc,
@@ -290,31 +311,74 @@ mod tests {
     #[test]
     fn disassemble_correctly_disassembles_code() {
         struct Case {
-            code: u8,
+            code: &'static [u8],
             source: &'static str,
         }
         let cases = &[
             Case {
-                code: 48,
+                code: &[INC_A],
                 source: "inc a",
             },
             Case {
-                code: 64,
+                code: &[DEC_A],
                 source: "dec a",
             },
             Case {
-                code: 0,
+                code: &[HALT],
                 source: "halt",
+            },
+            Case {
+                code: &[LD_A, 10],
+                source: "ld a, 10",
+            },
+            Case {
+                code: &[BEQ, 4],
+                source: "beq 4",
+            },
+            Case {
+                code: &[JMP, 2, 1],
+                source: "jmp 258",
+            },
+            Case {
+                code: &[BRA, 10],
+                source: "bra 10",
             },
         ];
 
         for c in cases {
             assert_eq!(
-                Cpu::disassemble(c.code),
+                Cpu::disassemble(c.code).unwrap(),
                 c.source,
-                "wrong disassembly {}",
+                "wrong disassembly {:?}",
                 c.code
             )
+        }
+    }
+
+    #[test]
+    fn disassemble_rejects_invalid_code() {
+        struct Case {
+            code: &'static [u8],
+            error: &'static str,
+        }
+        let cases = &[
+            Case {
+                code: &[],
+                error: "no code to disassemble",
+            },
+            Case {
+                code: &[99],
+                error: "illegal opcode 99",
+            },
+            Case {
+                code: &[LD_A],
+                error: "missing operand for opcode 16",
+            },
+        ];
+
+        for c in cases {
+            let err = Cpu::disassemble(c.code).unwrap_err();
+            assert_eq!(err.to_string(), c.error, "wrong error for {:?}", c.code)
         }
     }
 }
