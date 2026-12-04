@@ -10,6 +10,7 @@ pub const LD_A: u8 = 16;
 pub const JMP: u8 = 247;
 pub const BRA: u8 = 240;
 pub const BEQ: u8 = 241;
+pub const CMP_A: u8 = 112;
 pub const TRAP: u8 = 249;
 pub const HALT: u8 = 0;
 
@@ -49,21 +50,21 @@ impl Cpu {
         match opcode {
             INC_A => {
                 self.a = self.a.wrapping_add(1);
-                self.update_zero_flag();
+                self.update_zero_flag(self.a == 0);
             }
             DEC_A => {
                 self.a = self.a.wrapping_sub(1);
-                self.update_zero_flag();
+                self.update_zero_flag(self.a == 0);
             }
             LD_A => {
                 let operand = self.fetch();
                 self.a = operand;
-                self.update_zero_flag();
+                self.update_zero_flag(self.a == 0);
             }
             ADD_A => {
                 let operand = self.fetch();
                 self.a = self.a.wrapping_add(operand);
-                self.update_zero_flag();
+                self.update_zero_flag(self.a == 0);
             }
             JMP => {
                 let addr_lo = self.fetch();
@@ -84,8 +85,12 @@ impl Cpu {
             TRAP => {
                 let operad = self.fetch();
                 if operad == 32 {
-                    println!("{}", char::from(self.a));
+                    print!("{}", char::from(self.a));
                 }
+            }
+            CMP_A => {
+                let operad = self.fetch();
+                self.update_zero_flag(self.a == operad);
             }
 
             HALT => return Ok(false),
@@ -113,8 +118,8 @@ impl Cpu {
         self.mem[usize::from(self.pc.wrapping_add(offset))]
     }
 
-    fn update_zero_flag(&mut self) {
-        self.zero = self.a == 0;
+    fn update_zero_flag(&mut self, value: bool) {
+        self.zero = value;
     }
 
     fn load_program(&mut self, program: &[u8]) -> Result<()> {
@@ -164,6 +169,8 @@ impl Cpu {
             ),
             ADD_A => (format!("add a, {}", operand(0)?), 2),
             BRA => (format!("bra {}", operand(0)?), 2),
+            TRAP => (format!("trap {}", operand(0)?), 2),
+            CMP_A => (format!("cmp a, {}", operand(0)?), 2),
             other => bail!("illegal opcode {other}"),
         };
 
@@ -194,9 +201,12 @@ impl Cpu {
             if io::stdin().read_line(&mut buf)? == 0 {
                 break;
             }
-            if !self.step()? {
-                println!("halted");
-                break;
+            if buf.trim() == "g" {
+                self.run()?
+            } else {
+                if !self.step()? {
+                    break;
+                }
             }
             buf.clear();
         }
@@ -325,6 +335,20 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(cpu.pc, to_absolute_address(4), "wrong PC after `bra 1`");
+    }
+
+    #[test]
+    fn cmp_sets_zero_flag_if_operad_equal() {
+        let mut cpu = Cpu::default();
+        cpu.run_program(&[LD_A, 100, CMP_A, 100, HALT]).unwrap();
+        assert_eq!(cpu.zero, true, "wrong ZERO flag after `cmp a, 100`");
+    }
+
+    #[test]
+    fn cmp_clear_zero_flag_if_operad_not_equal() {
+        let mut cpu = Cpu::default();
+        cpu.run_program(&[LD_A, 100, CMP_A, 1, HALT]).unwrap();
+        assert_eq!(cpu.zero, false, "wrong ZERO flag after `cmp a, 1`");
     }
 
     #[test]
