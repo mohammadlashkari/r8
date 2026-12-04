@@ -2,6 +2,7 @@ use anyhow::{Context, Result, bail};
 use std::io::{self, Write};
 
 pub const MEM_LEN: usize = u16::MAX as usize + 1;
+const PROGRAM_START: u16 = 256;
 pub const INC_A: u8 = 48;
 pub const DEC_A: u8 = 64;
 pub const ADD_A: u8 = 80;
@@ -9,6 +10,7 @@ pub const LD_A: u8 = 16;
 pub const JMP: u8 = 247;
 pub const BRA: u8 = 240;
 pub const BEQ: u8 = 241;
+pub const TRAP: u8 = 249;
 pub const HALT: u8 = 0;
 
 #[derive(Debug)]
@@ -79,6 +81,13 @@ impl Cpu {
                     self.pc = self.pc.wrapping_add(u16::from(displacement));
                 }
             }
+            TRAP => {
+                let operad = self.fetch();
+                if operad == 32 {
+                    println!("{}", char::from(self.a));
+                }
+            }
+
             HALT => return Ok(false),
             other => bail!(
                 "illegal opcode {other} at address {}",
@@ -109,13 +118,14 @@ impl Cpu {
     }
 
     fn load_program(&mut self, program: &[u8]) -> Result<()> {
-        let mem = self
-            .mem
-            .get_mut(0..program.len())
+        let start = usize::from(PROGRAM_START);
+        let end = start
+            .checked_add(program.len())
             .context("program too long")?;
 
+        let mem = self.mem.get_mut(start..end).context("program too long")?;
         mem.copy_from_slice(program);
-        self.pc = 0;
+        self.pc = PROGRAM_START;
 
         Ok(())
     }
@@ -199,6 +209,10 @@ impl Cpu {
 mod tests {
     use super::*;
 
+    fn to_absolute_address(offset: u16) -> u16 {
+        offset + PROGRAM_START
+    }
+
     #[test]
     fn default_correctly_initialises_cpu() {
         let cpu = Cpu::default();
@@ -263,7 +277,7 @@ mod tests {
         let mut cpu = Cpu::default();
         cpu.run_program(&[INC_A, HALT]).unwrap();
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
-        assert_eq!(cpu.pc, 2, "wrong PC after run()");
+        assert_eq!(cpu.pc, to_absolute_address(2), "wrong PC after run()");
     }
 
     #[test]
@@ -271,7 +285,7 @@ mod tests {
         let mut cpu = Cpu::default();
         cpu.run_program(&[LD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
-        assert_eq!(cpu.pc, 3, "wrong PC after run()");
+        assert_eq!(cpu.pc, to_absolute_address(3), "wrong PC after run()");
     }
 
     #[test]
@@ -282,7 +296,7 @@ mod tests {
         };
         cpu.run_program(&[ADD_A, 10, HALT]).unwrap();
         assert_eq!(cpu.a, 52, "wrong A after `add a, 10`");
-        assert_eq!(cpu.pc, 3, "wrong PC after run()");
+        assert_eq!(cpu.pc, to_absolute_address(3), "wrong PC after run()");
     }
 
     #[test]
@@ -298,7 +312,7 @@ mod tests {
         let err = cpu.run_program(&[INC_A, 99, HALT]).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "illegal opcode 99 at address 1",
+            "illegal opcode 99 at address 257",
             "wrong error for illegal opcode"
         );
     }
@@ -310,7 +324,7 @@ mod tests {
             BRA, 1, HALT, HALT, // can't get here except by branching
         ])
         .unwrap();
-        assert_eq!(cpu.pc, 4, "wrong PC after `bra 1`");
+        assert_eq!(cpu.pc, to_absolute_address(4), "wrong PC after `bra 1`");
     }
 
     #[test]
@@ -324,7 +338,7 @@ mod tests {
     fn beq_does_not_take_branch_if_zero_flag_clear() {
         let mut cpu = Cpu::default();
         cpu.run_program(&[LD_A, 1, BEQ, 1, HALT, HALT]).unwrap();
-        assert_eq!(cpu.pc, 5, "wrong PC");
+        assert_eq!(cpu.pc, to_absolute_address(5), "wrong PC");
     }
 
     #[test]
