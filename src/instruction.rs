@@ -1,0 +1,229 @@
+use anyhow::{Context, Result, bail};
+use std::fmt;
+
+const HALT: u8 = 0;
+const LD_A: u8 = 16;
+const INC_A: u8 = 48;
+const DEC_A: u8 = 64;
+const ADD_A: u8 = 80;
+const CMP_A: u8 = 112;
+const BRA: u8 = 240;
+const BEQ: u8 = 241;
+const JMP: u8 = 247;
+const TRAP: u8 = 249;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instruction {
+    Halt,
+    IncA,
+    DecA,
+    LdA(u8),
+    AddA(u8),
+    CmpA(u8),
+    Jmp(u16),
+    Bra(u8),
+    Beq(u8),
+    Trap(u8),
+}
+
+impl Instruction {
+    /// Reads one instruction, taking only the bytes it needs.
+    pub fn decode(bytes: &mut impl Iterator<Item = u8>) -> Result<Self> {
+        let opcode = bytes.next().context("no opcode to decode")?;
+        let mut operand = || {
+            bytes
+                .next()
+                .with_context(|| format!("missing operand for opcode {opcode}"))
+        };
+
+        let instruction = match opcode {
+            HALT => Self::Halt,
+            INC_A => Self::IncA,
+            DEC_A => Self::DecA,
+            LD_A => Self::LdA(operand()?),
+            ADD_A => Self::AddA(operand()?),
+            CMP_A => Self::CmpA(operand()?),
+            JMP => Self::Jmp(u16::from_le_bytes([operand()?, operand()?])),
+            BRA => Self::Bra(operand()?),
+            BEQ => Self::Beq(operand()?),
+            TRAP => Self::Trap(operand()?),
+            _ => bail!("illegal opcode {opcode}"),
+        };
+
+        Ok(instruction)
+    }
+
+    /// Appends this instruction's machine code to `out`.
+    pub fn encode(self, out: &mut Vec<u8>) {
+        out.push(self.opcode());
+        match self {
+            Self::Halt | Self::IncA | Self::DecA => {}
+            Self::LdA(n)
+            | Self::AddA(n)
+            | Self::CmpA(n)
+            | Self::Bra(n)
+            | Self::Beq(n)
+            | Self::Trap(n) => out.push(n),
+            Self::Jmp(addr) => out.extend(addr.to_le_bytes()),
+        }
+    }
+
+    fn opcode(self) -> u8 {
+        match self {
+            Self::Halt => HALT,
+            Self::IncA => INC_A,
+            Self::DecA => DEC_A,
+            Self::LdA(_) => LD_A,
+            Self::AddA(_) => ADD_A,
+            Self::CmpA(_) => CMP_A,
+            Self::Jmp(_) => JMP,
+            Self::Bra(_) => BRA,
+            Self::Beq(_) => BEQ,
+            Self::Trap(_) => TRAP,
+        }
+    }
+}
+
+impl fmt::Display for Instruction {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Halt => write!(f, "halt"),
+            Self::IncA => write!(f, "inc a"),
+            Self::DecA => write!(f, "dec a"),
+            Self::LdA(n) => write!(f, "ld a, {n}"),
+            Self::AddA(n) => write!(f, "add a, {n}"),
+            Self::CmpA(n) => write!(f, "cmp a, {n}"),
+            Self::Jmp(addr) => write!(f, "jmp {addr}"),
+            Self::Bra(displacement) => write!(f, "bra {displacement}"),
+            Self::Beq(displacement) => write!(f, "beq {displacement}"),
+            Self::Trap(n) => write!(f, "trap {n}"),
+        }
+    }
+}
+
+/// Turns a list of instructions into machine code.
+pub fn assemble(program: &[Instruction]) -> Vec<u8> {
+    let mut code = Vec::new();
+    for instruction in program {
+        instruction.encode(&mut code);
+    }
+    code
+}
+
+/// Returns one line per instruction: its address, then its assembly text.
+/// `origin` is the address the program is loaded at.
+/// A byte that isn't a valid instruction is shown as `??? <byte>` and skipped.
+pub fn disassemble(program: &[u8], origin: u16) -> String {
+    let mut disasm = String::new();
+    let mut bytes = program.iter().copied();
+    while bytes.len() > 0 {
+        let offset = program.len() - bytes.len();
+        let text = match Instruction::decode(&mut bytes) {
+            Ok(instruction) => instruction.to_string(),
+            Err(_) => {
+                // A failed decode may have read past the bad byte: skip only that one.
+                bytes = program[offset + 1..].iter().copied();
+                format!("??? {}", program[offset])
+            }
+        };
+        let addr = usize::from(origin) + offset;
+        disasm.push_str(&format!("{addr:05} {text}\n"));
+    }
+    disasm
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Instruction::*;
+    use super::*;
+
+    // One of each instruction. `all_lists_every_opcode` fails if a new
+    // opcode is missing from here.
+    const ALL: [Instruction; 10] = [
+        Halt,
+        IncA,
+        DecA,
+        LdA(7),
+        AddA(7),
+        CmpA(7),
+        Jmp(0x1234),
+        Bra(7),
+        Beq(7),
+        Trap(7),
+    ];
+
+    #[test]
+    fn decode_reverses_encode() {
+        let mut bytes = assemble(&ALL).into_iter();
+        for instruction in ALL {
+            assert_eq!(Instruction::decode(&mut bytes).unwrap(), instruction);
+        }
+        assert_eq!(bytes.next(), None, "bytes left over at the end");
+    }
+
+    #[test]
+    fn all_lists_every_opcode() {
+        // `decode_reverses_encode` only checks what ALL lists, so this makes
+        // sure a new instruction can't be left out of it.
+        let mut listed = ALL.map(Instruction::opcode);
+        listed.sort();
+        // The zeros stand in for operands: no instruction needs more than two.
+        let decodable: Vec<u8> = (0..=u8::MAX)
+            .filter(|&opcode| Instruction::decode(&mut [opcode, 0, 0].into_iter()).is_ok())
+            .collect();
+        assert_eq!(decodable, listed, "decode and ALL disagree on the opcodes");
+    }
+
+    #[test]
+    fn display_shows_assembly_syntax() {
+        let cases = [
+            (Halt, "halt"),
+            (IncA, "inc a"),
+            (DecA, "dec a"),
+            (LdA(10), "ld a, 10"),
+            (AddA(5), "add a, 5"),
+            (CmpA(1), "cmp a, 1"),
+            (Jmp(258), "jmp 258"),
+            (Bra(10), "bra 10"),
+            (Beq(4), "beq 4"),
+            (Trap(32), "trap 32"),
+        ];
+        for (instruction, text) in cases {
+            assert_eq!(instruction.to_string(), text);
+        }
+    }
+
+    #[test]
+    fn decode_rejects_invalid_code() {
+        let cases: [(&[u8], &str); 4] = [
+            (&[], "no opcode to decode"),
+            (&[99], "illegal opcode 99"),
+            (&[LD_A], "missing operand for opcode 16"),
+            (&[JMP, 1], "missing operand for opcode 247"),
+        ];
+        for (code, want) in cases {
+            let err = Instruction::decode(&mut code.iter().copied()).unwrap_err();
+            assert_eq!(err.to_string(), want, "wrong error for {code:?}");
+        }
+    }
+
+    #[test]
+    fn disassemble_lists_every_instruction() {
+        let mut program = assemble(&[LdA(10), Jmp(258), Halt]);
+        program.extend([99, LD_A]); // illegal opcode, then `ld a` with no operand
+        let want = "\
+00256 ld a, 10
+00258 jmp 258
+00261 halt
+00262 ??? 99
+00263 ??? 16
+";
+        assert_eq!(disassemble(&program, 256), want);
+    }
+
+    #[test]
+    fn disassemble_shows_every_byte_of_a_cut_off_instruction() {
+        // `jmp` needs two operand bytes but gets one: both bytes still show.
+        assert_eq!(disassemble(&[JMP, 5], 256), "00256 ??? 247\n00257 ??? 5\n");
+    }
+}

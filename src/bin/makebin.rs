@@ -15,7 +15,7 @@ fn main() -> Result<()> {
         })
         .collect::<Result<Vec<u8>>>()?;
 
-    fs::write(path, bytes)?;
+    fs::write(path, bytes).with_context(|| format!("can't write {path}"))?;
 
     Ok(())
 }
