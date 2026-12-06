@@ -3,16 +3,38 @@ use r8::cpu::Cpu;
 use r8::instruction::Instruction;
 use std::env;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Read, Write};
+use std::path::Path;
 
+/// Runs a program until `halt`. With `--monitor`, steps through it instead.
 fn main() -> Result<()> {
-    let Some(path) = env::args().nth(1) else {
-        bail!("usage: r8 <file>");
-    };
-    let program = fs::read(&path).with_context(|| format!("can't read {path}"))?;
+    let args: Vec<String> = env::args().skip(1).collect();
+    // As `&str`s, so the match below can compare them with literals.
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+
     let mut cpu = Cpu::default();
-    cpu.load_program(&program)?;
-    monitor(&mut cpu)
+    match args.as_slice() {
+        ["--monitor", path] => {
+            cpu.load_program(&read_program(path)?)?;
+            monitor(&mut cpu)
+        }
+        [path] if !path.starts_with('-') => cpu.run_program(&read_program(path)?),
+        // The monitor reads its commands from stdin, so only a plain run can
+        // take the program from there.
+        [] if !io::stdin().is_terminal() => {
+            let mut program = Vec::new();
+            io::stdin().read_to_end(&mut program)?;
+            cpu.run_program(&program)
+        }
+        _ => bail!("usage: r8 [--monitor] <file>, or pipe machine code to stdin"),
+    }
+}
+
+fn read_program(path: &str) -> Result<Vec<u8>> {
+    if Path::new(path).extension().is_none_or(|ext| ext != "bin") {
+        bail!("expected a .bin file");
+    }
+    fs::read(path).with_context(|| format!("can't read {path}"))
 }
 
 /// Shows the CPU state and the next instruction, then waits for a command:

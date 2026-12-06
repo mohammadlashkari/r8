@@ -21,7 +21,9 @@ An 8-bit CPU emulator based on the book
 |     16 | `ld a, n`   | Load the next byte into `A`                         |
 |     17 | `ld b, n`   | Load the next byte into `B`                         |
 |     48 | `inc a`     | Add 1 to `A`                                        |
+|     49 | `inc b`     | Add 1 to `B`                                        |
 |     64 | `dec a`     | Subtract 1 from `A`                                 |
+|     65 | `dec b`     | Subtract 1 from `B`                                 |
 |     80 | `add a, n`  | Add the next byte to `A`                            |
 |    112 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged  |
 |    240 | `bra d`     | Branch forward `d` bytes                            |
@@ -48,19 +50,25 @@ cargo run --bin asm -- hi.asm > hi.bin
 # List machine code as assembly, with each instruction's address in a comment
 cargo run --bin disasm -- hi.bin
 
-# Step through it: Enter runs one instruction, `g` runs to the end
+# Run it
 cargo run --bin r8 -- hi.bin
+
+# Step through it: Enter runs one instruction, `g` runs to the end
+cargo run --bin r8 -- --monitor hi.bin
 
 # Write raw bytes
 cargo run --bin makebin -- bad.bin 16 72 99
 ```
 
-`asm` and `disasm` read stdin when given no file, and `disasm`'s output is
-valid `asm` input, so they pipe into each other:
+`asm`, `disasm` and `r8` read stdin when given no file, and `disasm`'s output
+is valid `asm` input, so they pipe into each other:
 
 ```sh
+cargo run --bin asm -- hi.asm | cargo run --bin r8
 cargo run --bin asm -- hi.asm | cargo run --bin disasm
 cargo run --bin disasm -- hi.bin | cargo run --bin asm > copy.bin
 ```
+
+The monitor needs a file, because it reads its commands from stdin.
 
 

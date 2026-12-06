@@ -46,7 +46,9 @@ impl Cpu {
         match instruction {
             Halt => self.halted = true,
             IncA => self.set_a(self.a.wrapping_add(1)),
+            IncB => self.set_b(self.b.wrapping_add(1)),
             DecA => self.set_a(self.a.wrapping_sub(1)),
+            DecB => self.set_b(self.b.wrapping_sub(1)),
             LdA(operand) => self.set_a(operand),
             LdB(operand) => self.set_b(operand),
             AddA(operand) => self.set_a(self.a.wrapping_add(operand)),
@@ -144,6 +146,30 @@ mod tests {
     fn a_wraps_around_from_0_to_255() {
         let cpu = run(&[DecA, Halt]);
         assert_eq!(cpu.a, 255, "wrong A after `dec a` below 0");
+    }
+
+    #[test]
+    fn inc_b_increments_b() {
+        let cpu = run(&[IncB, Halt]);
+        assert_eq!(cpu.b, 1, "wrong B after `inc b`");
+    }
+
+    #[test]
+    fn dec_b_decrements_b() {
+        let cpu = run(&[IncB, IncB, DecB, Halt]);
+        assert_eq!(cpu.b, 1, "wrong B after `dec b`");
+    }
+
+    #[test]
+    fn b_wraps_around_from_255_to_0() {
+        let cpu = run(&[LdB(255), IncB, Halt]);
+        assert_eq!(cpu.b, 0, "wrong B after `inc b` past 255");
+    }
+
+    #[test]
+    fn b_wraps_around_from_0_to_255() {
+        let cpu = run(&[DecB, Halt]);
+        assert_eq!(cpu.b, 255, "wrong B after `dec b` below 0");
     }
 
     #[test]
@@ -258,6 +284,12 @@ mod tests {
     fn zero_flag_is_set_if_accumulator_is_zero() {
         let cpu = run(&[IncA, DecA, Halt]);
         assert!(cpu.zero, "wrong ZERO flag");
+    }
+
+    #[test]
+    fn zero_flag_is_set_if_b_is_zero() {
+        let cpu = run(&[IncB, DecB, Halt]);
+        assert!(cpu.zero, "wrong ZERO flag after `dec b` to 0");
     }
 
     #[test]

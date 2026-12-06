@@ -5,7 +5,9 @@ const HALT: u8 = 0;
 const LD_A: u8 = 16;
 const LD_B: u8 = 17;
 const INC_A: u8 = 48;
+const INC_B: u8 = 49;
 const DEC_A: u8 = 64;
+const DEC_B: u8 = 65;
 const ADD_A: u8 = 80;
 const CMP_A: u8 = 112;
 const BRA: u8 = 240;
@@ -17,7 +19,9 @@ const TRAP: u8 = 249;
 pub enum Instruction {
     Halt,
     IncA,
+    IncB,
     DecA,
+    DecB,
     LdA(u8),
     LdB(u8),
     AddA(u8),
@@ -41,7 +45,9 @@ impl Instruction {
         let instruction = match opcode {
             HALT => Self::Halt,
             INC_A => Self::IncA,
+            INC_B => Self::IncB,
             DEC_A => Self::DecA,
+            DEC_B => Self::DecB,
             LD_A => Self::LdA(operand()?),
             LD_B => Self::LdB(operand()?),
             ADD_A => Self::AddA(operand()?),
@@ -60,7 +66,7 @@ impl Instruction {
     pub fn encode(self, out: &mut Vec<u8>) {
         out.push(self.opcode());
         match self {
-            Self::Halt | Self::IncA | Self::DecA => {}
+            Self::Halt | Self::IncA | Self::IncB | Self::DecA | Self::DecB => {}
             Self::LdA(n)
             | Self::LdB(n)
             | Self::AddA(n)
@@ -76,7 +82,9 @@ impl Instruction {
         match self {
             Self::Halt => HALT,
             Self::IncA => INC_A,
+            Self::IncB => INC_B,
             Self::DecA => DEC_A,
+            Self::DecB => DEC_B,
             Self::LdA(_) => LD_A,
             Self::LdB(_) => LD_B,
             Self::AddA(_) => ADD_A,
@@ -94,7 +102,9 @@ impl fmt::Display for Instruction {
         match self {
             Self::Halt => write!(f, "halt"),
             Self::IncA => write!(f, "inc a"),
+            Self::IncB => write!(f, "inc b"),
             Self::DecA => write!(f, "dec a"),
+            Self::DecB => write!(f, "dec b"),
             Self::LdA(operand) => write!(f, "ld a, {operand}"),
             Self::LdB(operand) => write!(f, "ld b, {operand}"),
             Self::AddA(operand) => write!(f, "add a, {operand}"),
@@ -123,7 +133,9 @@ impl FromStr for Instruction {
         let instruction = match (mnemonic, operands.as_slice()) {
             ("halt", []) => Self::Halt,
             ("inc", ["a"]) => Self::IncA,
+            ("inc", ["b"]) => Self::IncB,
             ("dec", ["a"]) => Self::DecA,
+            ("dec", ["b"]) => Self::DecB,
             ("ld", ["a", operand]) => Self::LdA(number(operand)?),
             ("ld", ["b", operand]) => Self::LdB(number(operand)?),
             ("add", ["a", operand]) => Self::AddA(number(operand)?),
@@ -202,10 +214,12 @@ mod tests {
 
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here.
-    const ALL: [Instruction; 11] = [
+    const ALL: [Instruction; 13] = [
         Halt,
         IncA,
+        IncB,
         DecA,
+        DecB,
         LdA(7),
         LdB(7),
         AddA(7),
@@ -243,7 +257,9 @@ mod tests {
         let cases = [
             (Halt, "halt"),
             (IncA, "inc a"),
+            (IncB, "inc b"),
             (DecA, "dec a"),
+            (DecB, "dec b"),
             (LdA(10), "ld a, 10"),
             (LdB(10), "ld b, 10"),
             (AddA(5), "add a, 5"),
