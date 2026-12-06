@@ -4,10 +4,13 @@ use anyhow::{Result, anyhow};
 
 /// Where `load_program` puts the program and starts PC.
 pub const PROGRAM_START: u16 = 256;
+/// Trap code that prints A as a character.
+pub const TRAP_PRINT_CHAR: u8 = 32;
 
 #[derive(Debug, Default)]
 pub struct Cpu {
     pub a: u8,
+    pub b: u8,
     pub halted: bool,
     pub mem: Memory,
     pub pc: u16,
@@ -45,6 +48,7 @@ impl Cpu {
             IncA => self.set_a(self.a.wrapping_add(1)),
             DecA => self.set_a(self.a.wrapping_sub(1)),
             LdA(operand) => self.set_a(operand),
+            LdB(operand) => self.set_b(operand),
             AddA(operand) => self.set_a(self.a.wrapping_add(operand)),
             CmpA(operand) => self.zero = self.a == operand,
             Jmp(addr) => self.pc = addr,
@@ -54,11 +58,9 @@ impl Cpu {
                     self.branch(displacement);
                 }
             }
-            Trap(operand) => {
-                if operand == 32 {
-                    print!("{}", char::from(self.a));
-                }
-            }
+            Trap(TRAP_PRINT_CHAR) => print!("{}", char::from(self.a)),
+            // No other trap codes are defined yet.
+            Trap(_) => {}
         }
     }
 
@@ -66,6 +68,11 @@ impl Cpu {
     /// can't fall out of step with A.
     fn set_a(&mut self, value: u8) {
         self.a = value;
+        self.zero = value == 0;
+    }
+
+    fn set_b(&mut self, value: u8) {
+        self.b = value;
         self.zero = value == 0;
     }
 
@@ -98,6 +105,7 @@ mod tests {
     fn default_correctly_initialises_cpu() {
         let cpu = Cpu::default();
         assert_eq!(cpu.a, 0, "wrong initial A");
+        assert_eq!(cpu.b, 0, "wrong initial B");
         assert_eq!(cpu.pc, 0, "wrong initial PC");
         assert!(!cpu.zero, "wrong initial ZERO flag");
         assert!(!cpu.halted, "CPU starts halted");
@@ -156,10 +164,11 @@ mod tests {
     }
 
     #[test]
-    fn ld_loads_operand_to_a() {
-        let cpu = run(&[LdA(10), Halt]);
+    fn ld_loads_operand() {
+        let cpu = run(&[LdA(10), LdB(20), Halt]);
         assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
-        assert_eq!(cpu.pc, PROGRAM_START + 3, "wrong PC after run()");
+        assert_eq!(cpu.b, 20, "wrong B after `ld b, 20`");
+        assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC after run()");
     }
 
     #[test]

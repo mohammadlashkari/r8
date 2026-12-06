@@ -5,9 +5,9 @@ An 8-bit CPU emulator based on the book
 
 ## The CPU
 
-- One 8-bit register, the accumulator `A`
-- A zero flag, `Z`, set when an instruction leaves `A` at zero, or when `cmp`
-  finds `A` equal to its operand
+- Two 8-bit registers: the accumulator `A`, and `B`
+- A zero flag, `Z`, set when an instruction leaves `A` or `B` at zero, or when
+  `cmp` finds `A` equal to its operand
 - A 16-bit program counter, `PC`
 - 64 KiB of memory
 - Arithmetic wraps around: `255 + 1` gives `0`, `0 - 1` gives `255`
@@ -19,6 +19,7 @@ An 8-bit CPU emulator based on the book
 |-------:|-------------|-----------------------------------------------------|
 |      0 | `halt`      | Stop the CPU                                        |
 |     16 | `ld a, n`   | Load the next byte into `A`                         |
+|     17 | `ld b, n`   | Load the next byte into `B`                         |
 |     48 | `inc a`     | Add 1 to `A`                                        |
 |     64 | `dec a`     | Subtract 1 from `A`                                 |
 |     80 | `add a, n`  | Add the next byte to `A`                            |

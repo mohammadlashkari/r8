@@ -3,6 +3,7 @@ use std::fmt;
 
 const HALT: u8 = 0;
 const LD_A: u8 = 16;
+const LD_B: u8 = 17;
 const INC_A: u8 = 48;
 const DEC_A: u8 = 64;
 const ADD_A: u8 = 80;
@@ -18,6 +19,7 @@ pub enum Instruction {
     IncA,
     DecA,
     LdA(u8),
+    LdB(u8),
     AddA(u8),
     CmpA(u8),
     Jmp(u16),
@@ -41,6 +43,7 @@ impl Instruction {
             INC_A => Self::IncA,
             DEC_A => Self::DecA,
             LD_A => Self::LdA(operand()?),
+            LD_B => Self::LdB(operand()?),
             ADD_A => Self::AddA(operand()?),
             CMP_A => Self::CmpA(operand()?),
             JMP => Self::Jmp(u16::from_le_bytes([operand()?, operand()?])),
@@ -59,6 +62,7 @@ impl Instruction {
         match self {
             Self::Halt | Self::IncA | Self::DecA => {}
             Self::LdA(n)
+            | Self::LdB(n)
             | Self::AddA(n)
             | Self::CmpA(n)
             | Self::Bra(n)
@@ -74,6 +78,7 @@ impl Instruction {
             Self::IncA => INC_A,
             Self::DecA => DEC_A,
             Self::LdA(_) => LD_A,
+            Self::LdB(_) => LD_B,
             Self::AddA(_) => ADD_A,
             Self::CmpA(_) => CMP_A,
             Self::Jmp(_) => JMP,
@@ -90,13 +95,14 @@ impl fmt::Display for Instruction {
             Self::Halt => write!(f, "halt"),
             Self::IncA => write!(f, "inc a"),
             Self::DecA => write!(f, "dec a"),
-            Self::LdA(n) => write!(f, "ld a, {n}"),
-            Self::AddA(n) => write!(f, "add a, {n}"),
-            Self::CmpA(n) => write!(f, "cmp a, {n}"),
+            Self::LdA(operand) => write!(f, "ld a, {operand}"),
+            Self::LdB(operand) => write!(f, "ld b, {operand}"),
+            Self::AddA(operand) => write!(f, "add a, {operand}"),
+            Self::CmpA(operand) => write!(f, "cmp a, {operand}"),
             Self::Jmp(addr) => write!(f, "jmp {addr}"),
             Self::Bra(displacement) => write!(f, "bra {displacement}"),
             Self::Beq(displacement) => write!(f, "beq {displacement}"),
-            Self::Trap(n) => write!(f, "trap {n}"),
+            Self::Trap(operand) => write!(f, "trap {operand}"),
         }
     }
 }
@@ -110,8 +116,8 @@ pub fn assemble(program: &[Instruction]) -> Vec<u8> {
     code
 }
 
-/// Returns one line per instruction: its address, then its assembly text.
-/// `origin` is the address the program is loaded at.
+/// Returns the program as assembly source, one instruction per line, with
+/// its address in a comment. `origin` is the address the program is loaded at.
 /// A byte that isn't a valid instruction is shown as `??? <byte>` and skipped.
 pub fn disassemble(program: &[u8], origin: u16) -> String {
     let mut disasm = String::new();
@@ -127,7 +133,7 @@ pub fn disassemble(program: &[u8], origin: u16) -> String {
             }
         };
         let addr = usize::from(origin) + offset;
-        disasm.push_str(&format!("{addr:05} {text}\n"));
+        disasm.push_str(&format!("{text:<16}; {addr:05}\n"));
     }
     disasm
 }
@@ -139,11 +145,12 @@ mod tests {
 
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here.
-    const ALL: [Instruction; 10] = [
+    const ALL: [Instruction; 11] = [
         Halt,
         IncA,
         DecA,
         LdA(7),
+        LdB(7),
         AddA(7),
         CmpA(7),
         Jmp(0x1234),
@@ -181,6 +188,7 @@ mod tests {
             (IncA, "inc a"),
             (DecA, "dec a"),
             (LdA(10), "ld a, 10"),
+            (LdB(10), "ld b, 10"),
             (AddA(5), "add a, 5"),
             (CmpA(1), "cmp a, 1"),
             (Jmp(258), "jmp 258"),
@@ -212,11 +220,11 @@ mod tests {
         let mut program = assemble(&[LdA(10), Jmp(258), Halt]);
         program.extend([99, LD_A]); // illegal opcode, then `ld a` with no operand
         let want = "\
-00256 ld a, 10
-00258 jmp 258
-00261 halt
-00262 ??? 99
-00263 ??? 16
+ld a, 10        ; 00256
+jmp 258         ; 00258
+halt            ; 00261
+??? 99          ; 00262
+??? 16          ; 00263
 ";
         assert_eq!(disassemble(&program, 256), want);
     }
@@ -224,6 +232,10 @@ mod tests {
     #[test]
     fn disassemble_shows_every_byte_of_a_cut_off_instruction() {
         // `jmp` needs two operand bytes but gets one: both bytes still show.
-        assert_eq!(disassemble(&[JMP, 5], 256), "00256 ??? 247\n00257 ??? 5\n");
+        let want = "\
+??? 247         ; 00256
+??? 5           ; 00257
+";
+        assert_eq!(disassemble(&[JMP, 5], 256), want);
     }
 }
