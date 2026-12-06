@@ -1,5 +1,5 @@
-use anyhow::{Context, Result, bail};
-use std::fmt;
+use anyhow::{Context, Error, Result, anyhow, bail};
+use std::{fmt, str::FromStr};
 
 const HALT: u8 = 0;
 const LD_A: u8 = 16;
@@ -105,6 +105,63 @@ impl fmt::Display for Instruction {
             Self::Trap(operand) => write!(f, "trap {operand}"),
         }
     }
+}
+
+/// Parses one instruction, written the way `Display` shows it.
+impl FromStr for Instruction {
+    type Err = Error;
+
+    fn from_str(line: &str) -> Result<Self> {
+        let line = line.trim();
+        let (mnemonic, operands): (&str, Vec<&str>) = match line.split_once(char::is_whitespace) {
+            // "ld a, 7": split the rest at commas, trim each piece.
+            Some((mnemonic, rest)) => (mnemonic, rest.split(',').map(str::trim).collect()),
+            // "halt": the whole line is the mnemonic, no operands.
+            None => (line, Vec::new()),
+        };
+
+        let instruction = match (mnemonic, operands.as_slice()) {
+            ("halt", []) => Self::Halt,
+            ("inc", ["a"]) => Self::IncA,
+            ("dec", ["a"]) => Self::DecA,
+            ("ld", ["a", operand]) => Self::LdA(number(operand)?),
+            ("ld", ["b", operand]) => Self::LdB(number(operand)?),
+            ("add", ["a", operand]) => Self::AddA(number(operand)?),
+            ("cmp", ["a", operand]) => Self::CmpA(number(operand)?),
+            ("jmp", [addr]) => Self::Jmp(number(addr)?),
+            ("bra", [displacement]) => Self::Bra(number(displacement)?),
+            ("beq", [displacement]) => Self::Beq(number(displacement)?),
+            ("trap", [operand]) => Self::Trap(number(operand)?),
+            _ => bail!("unknown instruction {line:?}"),
+        };
+
+        Ok(instruction)
+    }
+}
+
+/// Parses a decimal operand. Fails if it doesn't fit in `T`, so `ld a, 256`
+/// is an error, not a wrap to 0.
+fn number<T: FromStr>(text: &str) -> Result<T> {
+    text.parse()
+        .ok()
+        .with_context(|| format!("invalid number {text:?}"))
+}
+
+/// Parses assembly source: one instruction per line
+/// Blank lines are skipped, and `;` starts a comment.
+pub fn parse_program(source: &str) -> Result<Vec<Instruction>> {
+    let mut program = Vec::new();
+    for (index, line) in source.lines().enumerate() {
+        let (code, _comment) = line.split_once(';').unwrap_or((line, ""));
+        if code.trim().is_empty() {
+            continue;
+        }
+        let instruction = code
+            .parse::<Instruction>()
+            .map_err(|e| anyhow!("line {}: {e}", index + 1))?;
+        program.push(instruction);
+    }
+    Ok(program)
 }
 
 /// Turns a list of instructions into machine code.
@@ -237,5 +294,60 @@ halt            ; 00261
 ??? 5           ; 00257
 ";
         assert_eq!(disassemble(&[JMP, 5], 256), want);
+    }
+
+    #[test]
+    fn parse_reverses_display() {
+        for instruction in ALL {
+            let text = instruction.to_string();
+            assert_eq!(
+                text.parse::<Instruction>().unwrap(),
+                instruction,
+                "{text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn parse_ignores_extra_whitespace() {
+        for text in ["  ld   a ,  7  ", "ld\ta,7"] {
+            assert_eq!(text.parse::<Instruction>().unwrap(), LdA(7), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn parse_rejects_invalid_assembly() {
+        let cases = [
+            ("nop", r#"unknown instruction "nop""#),
+            ("ld c, 5", r#"unknown instruction "ld c, 5""#), // no register C
+            ("ld a", r#"unknown instruction "ld a""#),       // missing operand
+            ("halt 1", r#"unknown instruction "halt 1""#),   // extra operand
+            ("ld a, 256", r#"invalid number "256""#),        // too big for a byte
+            ("jmp 65536", r#"invalid number "65536""#),      // past the last address
+        ];
+        for (text, want) in cases {
+            let err = text.parse::<Instruction>().unwrap_err();
+            assert_eq!(err.to_string(), want, "wrong error for {text:?}");
+        }
+    }
+
+    #[test]
+    fn parse_program_skips_comments_and_blank_lines() {
+        let source = "\
+; prints H
+ld a, 72   ; ASCII H
+
+    trap 32
+halt
+";
+        assert_eq!(parse_program(source).unwrap(), [LdA(72), Trap(32), Halt]);
+    }
+
+    #[test]
+    fn parse_program_reverses_disassemble() {
+        // This is what lets `disasm` output go back through `asm`.
+        let code = assemble(&ALL);
+        let source = disassemble(&code, 256);
+        assert_eq!(assemble(&parse_program(&source).unwrap()), code);
     }
 }

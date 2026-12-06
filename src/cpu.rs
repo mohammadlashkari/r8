@@ -71,6 +71,7 @@ impl Cpu {
         self.zero = value == 0;
     }
 
+    /// Writing B updates the zero flag too, the same as `set_a`.
     fn set_b(&mut self, value: u8) {
         self.b = value;
         self.zero = value == 0;
@@ -169,6 +170,18 @@ mod tests {
         assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
         assert_eq!(cpu.b, 20, "wrong B after `ld b, 20`");
         assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC after run()");
+    }
+
+    #[test]
+    fn ld_b_sets_zero_flag_when_operand_is_zero() {
+        let cpu = run(&[LdA(1), LdB(0), Halt]);
+        assert!(cpu.zero, "wrong ZERO flag after `ld b, 0`");
+    }
+
+    #[test]
+    fn ld_b_clears_zero_flag_when_operand_is_not_zero() {
+        let cpu = run(&[LdA(0), LdB(5), Halt]);
+        assert!(!cpu.zero, "wrong ZERO flag after `ld b, 5`");
     }
 
     #[test]

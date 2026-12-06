@@ -32,15 +32,35 @@ An 8-bit CPU emulator based on the book
 
 ## Usage
 
-```sh
-# Write a program as bytes: ld a, 72; trap 32; halt
-cargo run --bin makebin -- hi.bin 16 72 249 32 0
+Write a program in assembly, one instruction per line. `;` starts a comment.
 
-# List it as assembly
+```asm
+; hi.asm: prints H
+ld a, 72    ; ASCII H
+trap 32     ; print A
+halt
+```
+
+```sh
+# Assemble it to machine code
+cargo run --bin asm -- hi.asm > hi.bin
+
+# List machine code as assembly, with each instruction's address in a comment
 cargo run --bin disasm -- hi.bin
 
 # Step through it: Enter runs one instruction, `g` runs to the end
 cargo run --bin r8 -- hi.bin
+
+# Write raw bytes
+cargo run --bin makebin -- bad.bin 16 72 99
+```
+
+`asm` and `disasm` read stdin when given no file, and `disasm`'s output is
+valid `asm` input, so they pipe into each other:
+
+```sh
+cargo run --bin asm -- hi.asm | cargo run --bin disasm
+cargo run --bin disasm -- hi.bin | cargo run --bin asm > copy.bin
 ```
 
 

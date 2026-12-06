@@ -1,8 +1,10 @@
 use anyhow::{Context, Result, bail};
 use r8::cpu;
 use r8::instruction;
+use std::env;
+use std::fs;
 use std::io::{self, IsTerminal, Read};
-use std::{env, fs, path::PathBuf};
+use std::path::PathBuf;
 
 /// Disassembles a `.bin` file, or machine code piped to stdin.
 fn main() -> Result<()> {
