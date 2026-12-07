@@ -7,7 +7,7 @@ An 8-bit CPU emulator based on the book
 
 - Two 8-bit registers: the accumulator `A`, and `B`
 - A zero flag, `Z`, set when an instruction leaves `A` or `B` at zero, or when
-  `cmp` finds `A` equal to its operand
+- `cmp` finds the register equal to its operand
 - A 16-bit program counter, `PC`
 - 64 KiB of memory
 - Arithmetic wraps around: `255 + 1` gives `0`, `0 - 1` gives `255`
@@ -25,7 +25,9 @@ An 8-bit CPU emulator based on the book
 |     64 | `dec a`     | Subtract 1 from `A`                                 |
 |     65 | `dec b`     | Subtract 1 from `B`                                 |
 |     80 | `add a, n`  | Add the next byte to `A`                            |
+|     81 | `add b, n`  | Add the next byte to `B`                            |
 |    112 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged  |
+|    113 | `cmp b, n`  | Set `Z` if `B` equals the next byte; `B` unchanged  |
 |    240 | `bra d`     | Branch forward `d` bytes                            |
 |    241 | `beq d`     | Branch forward `d` bytes if `Z` is set              |
 |    247 | `jmp nn`    | Jump to address `nn` (next 2 bytes, little-endian)  |

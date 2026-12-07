@@ -1,4 +1,5 @@
-use std::fmt;
+use anyhow::{Error, Result, bail};
+use std::{fmt, str::FromStr};
 
 /// CPU registers
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -13,6 +14,19 @@ impl fmt::Display for Reg {
         match self {
             Self::A => write!(f, "a"),
             Self::B => write!(f, "b"),
+        }
+    }
+}
+
+/// Parses a register name the way `Display` shows it.
+impl FromStr for Reg {
+    type Err = Error;
+
+    fn from_str(name: &str) -> Result<Self> {
+        match name {
+            "a" => Ok(Self::A),
+            "b" => Ok(Self::B),
+            _ => bail!("unknown register {name:?}"),
         }
     }
 }

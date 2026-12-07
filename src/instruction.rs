@@ -10,7 +10,9 @@ const INC_B: u8 = 49;
 const DEC_A: u8 = 64;
 const DEC_B: u8 = 65;
 const ADD_A: u8 = 80;
+const ADD_B: u8 = 81;
 const CMP_A: u8 = 112;
+const CMP_B: u8 = 113;
 const BRA: u8 = 240;
 const BEQ: u8 = 241;
 const JMP: u8 = 247;
@@ -21,10 +23,9 @@ pub enum Instruction {
     Halt,
     Inc(Reg),
     Dec(Reg),
-    LdA(u8),
-    LdB(u8),
-    AddA(u8),
-    CmpA(u8),
+    Ld(Reg, u8),
+    Add(Reg, u8),
+    Cmp(Reg, u8),
     Jmp(u16),
     Bra(u8),
     Beq(u8),
@@ -47,10 +48,12 @@ impl Instruction {
             INC_B => Self::Inc(Reg::B),
             DEC_A => Self::Dec(Reg::A),
             DEC_B => Self::Dec(Reg::B),
-            LD_A => Self::LdA(operand()?),
-            LD_B => Self::LdB(operand()?),
-            ADD_A => Self::AddA(operand()?),
-            CMP_A => Self::CmpA(operand()?),
+            LD_A => Self::Ld(Reg::A, operand()?),
+            LD_B => Self::Ld(Reg::B, operand()?),
+            ADD_A => Self::Add(Reg::A, operand()?),
+            ADD_B => Self::Add(Reg::B, operand()?),
+            CMP_A => Self::Cmp(Reg::A, operand()?),
+            CMP_B => Self::Cmp(Reg::B, operand()?),
             JMP => Self::Jmp(u16::from_le_bytes([operand()?, operand()?])),
             BRA => Self::Bra(operand()?),
             BEQ => Self::Beq(operand()?),
@@ -66,10 +69,9 @@ impl Instruction {
         out.push(self.opcode());
         match self {
             Self::Halt | Self::Inc(_) | Self::Dec(_) => {}
-            Self::LdA(n)
-            | Self::LdB(n)
-            | Self::AddA(n)
-            | Self::CmpA(n)
+            Self::Ld(_, n)
+            | Self::Add(_, n)
+            | Self::Cmp(_, n)
             | Self::Bra(n)
             | Self::Beq(n)
             | Self::Trap(n) => out.push(n),
@@ -84,10 +86,12 @@ impl Instruction {
             Self::Inc(Reg::B) => INC_B,
             Self::Dec(Reg::A) => DEC_A,
             Self::Dec(Reg::B) => DEC_B,
-            Self::LdA(_) => LD_A,
-            Self::LdB(_) => LD_B,
-            Self::AddA(_) => ADD_A,
-            Self::CmpA(_) => CMP_A,
+            Self::Ld(Reg::A, _) => LD_A,
+            Self::Ld(Reg::B, _) => LD_B,
+            Self::Add(Reg::A, _) => ADD_A,
+            Self::Add(Reg::B, _) => ADD_B,
+            Self::Cmp(Reg::A, _) => CMP_A,
+            Self::Cmp(Reg::B, _) => CMP_B,
             Self::Jmp(_) => JMP,
             Self::Bra(_) => BRA,
             Self::Beq(_) => BEQ,
@@ -102,10 +106,9 @@ impl fmt::Display for Instruction {
             Self::Halt => write!(f, "halt"),
             Self::Inc(reg) => write!(f, "inc {reg}"),
             Self::Dec(reg) => write!(f, "dec {reg}"),
-            Self::LdA(operand) => write!(f, "ld a, {operand}"),
-            Self::LdB(operand) => write!(f, "ld b, {operand}"),
-            Self::AddA(operand) => write!(f, "add a, {operand}"),
-            Self::CmpA(operand) => write!(f, "cmp a, {operand}"),
+            Self::Ld(reg, operand) => write!(f, "ld {reg}, {operand}"),
+            Self::Add(reg, operand) => write!(f, "add {reg}, {operand}"),
+            Self::Cmp(reg, operand) => write!(f, "cmp {reg}, {operand}"),
             Self::Jmp(addr) => write!(f, "jmp {addr}"),
             Self::Bra(displacement) => write!(f, "bra {displacement}"),
             Self::Beq(displacement) => write!(f, "beq {displacement}"),
@@ -129,14 +132,11 @@ impl FromStr for Instruction {
 
         let instruction = match (mnemonic, operands.as_slice()) {
             ("halt", []) => Self::Halt,
-            ("inc", ["a"]) => Self::Inc(Reg::A),
-            ("inc", ["b"]) => Self::Inc(Reg::B),
-            ("dec", ["a"]) => Self::Dec(Reg::A),
-            ("dec", ["b"]) => Self::Dec(Reg::B),
-            ("ld", ["a", operand]) => Self::LdA(number(operand)?),
-            ("ld", ["b", operand]) => Self::LdB(number(operand)?),
-            ("add", ["a", operand]) => Self::AddA(number(operand)?),
-            ("cmp", ["a", operand]) => Self::CmpA(number(operand)?),
+            ("inc", [reg]) => Self::Inc(reg.parse()?),
+            ("dec", [reg]) => Self::Dec(reg.parse()?),
+            ("ld", [reg, operand]) => Self::Ld(reg.parse()?, number(operand)?),
+            ("add", [reg, operand]) => Self::Add(reg.parse()?, number(operand)?),
+            ("cmp", [reg, operand]) => Self::Cmp(reg.parse()?, number(operand)?),
             ("jmp", [addr]) => Self::Jmp(number(addr)?),
             ("bra", [displacement]) => Self::Bra(number(displacement)?),
             ("beq", [displacement]) => Self::Beq(number(displacement)?),
@@ -211,16 +211,18 @@ mod tests {
 
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here.
-    const ALL: [Instruction; 13] = [
+    const ALL: [Instruction; 15] = [
         Halt,
         Inc(Reg::A),
         Inc(Reg::B),
         Dec(Reg::A),
         Dec(Reg::B),
-        LdA(7),
-        LdB(7),
-        AddA(7),
-        CmpA(7),
+        Ld(Reg::A, 7),
+        Ld(Reg::B, 7),
+        Add(Reg::A, 7),
+        Add(Reg::B, 7),
+        Cmp(Reg::A, 7),
+        Cmp(Reg::B, 7),
         Jmp(0x1234),
         Bra(7),
         Beq(7),
@@ -257,10 +259,12 @@ mod tests {
             (Inc(Reg::B), "inc b"),
             (Dec(Reg::A), "dec a"),
             (Dec(Reg::B), "dec b"),
-            (LdA(10), "ld a, 10"),
-            (LdB(10), "ld b, 10"),
-            (AddA(5), "add a, 5"),
-            (CmpA(1), "cmp a, 1"),
+            (Ld(Reg::A, 10), "ld a, 10"),
+            (Ld(Reg::B, 10), "ld b, 10"),
+            (Add(Reg::A, 5), "add a, 5"),
+            (Add(Reg::B, 5), "add b, 5"),
+            (Cmp(Reg::A, 1), "cmp a, 1"),
+            (Cmp(Reg::B, 1), "cmp b, 1"),
             (Jmp(258), "jmp 258"),
             (Bra(10), "bra 10"),
             (Beq(4), "beq 4"),
@@ -287,7 +291,7 @@ mod tests {
 
     #[test]
     fn disassemble_lists_every_instruction() {
-        let mut program = assemble(&[LdA(10), Jmp(258), Halt]);
+        let mut program = assemble(&[Ld(Reg::A, 10), Jmp(258), Halt]);
         program.extend([99, LD_A]); // illegal opcode, then `ld a` with no operand
         let want = "\
 ld a, 10        ; 00256
@@ -324,7 +328,11 @@ halt            ; 00261
     #[test]
     fn parse_ignores_extra_whitespace() {
         for text in ["  ld   a ,  7  ", "ld\ta,7"] {
-            assert_eq!(text.parse::<Instruction>().unwrap(), LdA(7), "{text:?}");
+            assert_eq!(
+                text.parse::<Instruction>().unwrap(),
+                Ld(Reg::A, 7),
+                "{text:?}"
+            );
         }
     }
 
@@ -332,11 +340,12 @@ halt            ; 00261
     fn parse_rejects_invalid_assembly() {
         let cases = [
             ("nop", r#"unknown instruction "nop""#),
-            ("ld c, 5", r#"unknown instruction "ld c, 5""#), // no register C
-            ("ld a", r#"unknown instruction "ld a""#),       // missing operand
-            ("halt 1", r#"unknown instruction "halt 1""#),   // extra operand
-            ("ld a, 256", r#"invalid number "256""#),        // too big for a byte
-            ("jmp 65536", r#"invalid number "65536""#),      // past the last address
+            ("ld c, 5", r#"unknown register "c""#), // no register C
+            ("inc 5", r#"unknown register "5""#),   // operand, not register
+            ("ld a", r#"unknown instruction "ld a""#), // missing operand
+            ("halt 1", r#"unknown instruction "halt 1""#), // extra operand
+            ("ld a, 256", r#"invalid number "256""#), // too big for a byte
+            ("jmp 65536", r#"invalid number "65536""#), // past the last address
         ];
         for (text, want) in cases {
             let err = text.parse::<Instruction>().unwrap_err();
@@ -353,7 +362,10 @@ ld a, 72   ; ASCII H
     trap 32
 halt
 ";
-        assert_eq!(parse_program(source).unwrap(), [LdA(72), Trap(32), Halt]);
+        assert_eq!(
+            parse_program(source).unwrap(),
+            [Ld(Reg::A, 72), Trap(32), Halt]
+        );
     }
 
     #[test]

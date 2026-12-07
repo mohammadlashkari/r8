@@ -48,10 +48,11 @@ impl Cpu {
             Halt => self.halted = true,
             Inc(reg) => self.set_register(reg, self.get_register(reg).wrapping_add(1)),
             Dec(reg) => self.set_register(reg, self.get_register(reg).wrapping_sub(1)),
-            LdA(operand) => self.set_register(Reg::A, operand),
-            LdB(operand) => self.set_register(Reg::B, operand),
-            AddA(operand) => self.set_register(Reg::A, self.a.wrapping_add(operand)),
-            CmpA(operand) => self.zero = self.a == operand,
+            Ld(reg, operand) => self.set_register(reg, operand),
+            Add(reg, operand) => {
+                self.set_register(reg, self.get_register(reg).wrapping_add(operand));
+            }
+            Cmp(reg, operand) => self.zero = self.get_register(reg) == operand,
             Jmp(addr) => self.pc = addr,
             Bra(displacement) => self.branch(displacement),
             Beq(displacement) => {
@@ -100,6 +101,10 @@ mod tests {
     use super::*;
     use crate::instruction::{Instruction::*, assemble};
 
+    /// Every register. Tests that loop over it cover a new register as soon
+    /// as it's added here.
+    const REGISTERS: [Reg; 2] = [Reg::A, Reg::B];
+
     /// Assembles `program`, runs it until `halt`, and returns the CPU.
     fn run(program: &[Instruction]) -> Cpu {
         let mut cpu = Cpu::default();
@@ -128,51 +133,159 @@ mod tests {
     }
 
     #[test]
-    fn inc_instruction_increments_a() {
-        let cpu = run(&[Inc(Reg::A), Halt]);
-        assert_eq!(cpu.a, 1, "wrong A after `inc a`");
+    fn inc_increments_register() {
+        for reg in REGISTERS {
+            let cpu = run(&[Inc(reg), Halt]);
+            assert_eq!(cpu.get_register(reg), 1, "wrong {reg:?} after `inc {reg}`");
+        }
     }
 
     #[test]
-    fn dec_instruction_decrements_a() {
-        let cpu = run(&[Inc(Reg::A), Inc(Reg::A), Dec(Reg::A), Halt]);
-        assert_eq!(cpu.a, 1, "wrong A after `dec a`");
+    fn dec_decrements_register() {
+        for reg in REGISTERS {
+            let cpu = run(&[Inc(reg), Inc(reg), Dec(reg), Halt]);
+            assert_eq!(cpu.get_register(reg), 1, "wrong {reg:?} after `dec {reg}`");
+        }
     }
 
     #[test]
-    fn a_wraps_around_from_255_to_0() {
-        let cpu = run(&[LdA(255), Inc(Reg::A), Halt]);
-        assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
+    fn inc_wraps_around_from_255_to_0() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 255), Inc(reg), Halt]);
+            assert_eq!(
+                cpu.get_register(reg),
+                0,
+                "wrong {reg:?} after `inc {reg}` past 255"
+            );
+        }
     }
 
     #[test]
-    fn a_wraps_around_from_0_to_255() {
-        let cpu = run(&[Dec(Reg::A), Halt]);
-        assert_eq!(cpu.a, 255, "wrong A after `dec a` below 0");
+    fn dec_wraps_around_from_0_to_255() {
+        for reg in REGISTERS {
+            let cpu = run(&[Dec(reg), Halt]);
+            assert_eq!(
+                cpu.get_register(reg),
+                255,
+                "wrong {reg:?} after `dec {reg}` below 0"
+            );
+        }
     }
 
     #[test]
-    fn inc_b_increments_b() {
-        let cpu = run(&[Inc(Reg::B), Halt]);
-        assert_eq!(cpu.b, 1, "wrong B after `inc b`");
+    fn ld_loads_operand() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 10), Halt]);
+            assert_eq!(
+                cpu.get_register(reg),
+                10,
+                "wrong {reg:?} after `ld {reg}, 10`"
+            );
+            assert_eq!(cpu.pc, PROGRAM_START + 3, "wrong PC after `ld {reg}, 10`");
+        }
     }
 
     #[test]
-    fn dec_b_decrements_b() {
-        let cpu = run(&[Inc(Reg::B), Inc(Reg::B), Dec(Reg::B), Halt]);
-        assert_eq!(cpu.b, 1, "wrong B after `dec b`");
+    fn ld_sets_zero_flag_when_operand_is_zero() {
+        for reg in REGISTERS {
+            // `ld {reg}, 1` clears Z first, so only the second `ld` can set it.
+            let cpu = run(&[Ld(reg, 1), Ld(reg, 0), Halt]);
+            assert!(cpu.zero, "wrong ZERO flag after `ld {reg}, 0`");
+        }
     }
 
     #[test]
-    fn b_wraps_around_from_255_to_0() {
-        let cpu = run(&[LdB(255), Inc(Reg::B), Halt]);
-        assert_eq!(cpu.b, 0, "wrong B after `inc b` past 255");
+    fn ld_clears_zero_flag_when_operand_is_not_zero() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 0), Ld(reg, 5), Halt]);
+            assert!(!cpu.zero, "wrong ZERO flag after `ld {reg}, 5`");
+        }
     }
 
     #[test]
-    fn b_wraps_around_from_0_to_255() {
-        let cpu = run(&[Dec(Reg::B), Halt]);
-        assert_eq!(cpu.b, 255, "wrong B after `dec b` below 0");
+    fn add_adds_operand_to_register() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 42), Add(reg, 10), Halt]);
+            assert_eq!(
+                cpu.get_register(reg),
+                52,
+                "wrong {reg:?} after `add {reg}, 10`"
+            );
+            assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC after `add {reg}, 10`");
+        }
+    }
+
+    #[test]
+    fn add_sets_zero_flag_when_register_wraps_to_zero() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 255), Add(reg, 1), Halt]);
+            assert!(cpu.zero, "wrong ZERO flag after {reg:?} 255 + 1");
+        }
+    }
+
+    #[test]
+    fn add_clears_zero_flag_when_register_is_not_zero() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 0), Add(reg, 5), Halt]);
+            assert!(!cpu.zero, "wrong ZERO flag after {reg:?} 0 + 5");
+        }
+    }
+
+    #[test]
+    fn cmp_sets_zero_flag_if_operand_equal() {
+        for reg in REGISTERS {
+            // The other registers stay 0, so comparing the wrong one fails.
+            let cpu = run(&[Ld(reg, 100), Cmp(reg, 100), Halt]);
+            assert!(cpu.zero, "wrong ZERO flag after `cmp {reg}, 100`");
+        }
+    }
+
+    #[test]
+    fn cmp_clears_zero_flag_if_operand_not_equal() {
+        for reg in REGISTERS {
+            // `ld {reg}, 0` sets Z first, so this fails if `cmp` never clears it.
+            let cpu = run(&[Ld(reg, 0), Cmp(reg, 1), Halt]);
+            assert!(!cpu.zero, "wrong ZERO flag after `cmp {reg}, 1`");
+        }
+    }
+
+    #[test]
+    fn cmp_leaves_register_unchanged() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 7), Cmp(reg, 1), Halt]);
+            assert_eq!(cpu.get_register(reg), 7, "`cmp {reg}` changed {reg:?}");
+        }
+    }
+
+    #[test]
+    fn zero_flag_is_set_if_register_is_zero() {
+        for reg in REGISTERS {
+            let cpu = run(&[Inc(reg), Dec(reg), Halt]);
+            assert!(cpu.zero, "wrong ZERO flag after `dec {reg}` to 0");
+        }
+    }
+
+    #[test]
+    fn register_instructions_leave_other_registers_alone() {
+        for reg in REGISTERS {
+            let cpu = run(&[
+                Ld(reg, 5),
+                Inc(reg),
+                Dec(reg),
+                Add(reg, 1),
+                Cmp(reg, 0),
+                Halt,
+            ]);
+            for other in REGISTERS {
+                if other != reg {
+                    assert_eq!(
+                        cpu.get_register(other),
+                        0,
+                        "instructions on {reg:?} changed {other:?}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
@@ -191,45 +304,6 @@ mod tests {
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
         assert_eq!(cpu.pc, PROGRAM_START + 2, "wrong PC after run()");
         assert!(cpu.halted, "CPU not halted after `halt`");
-    }
-
-    #[test]
-    fn ld_loads_operand() {
-        let cpu = run(&[LdA(10), LdB(20), Halt]);
-        assert_eq!(cpu.a, 10, "wrong A after `ld a, 10`");
-        assert_eq!(cpu.b, 20, "wrong B after `ld b, 20`");
-        assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC after run()");
-    }
-
-    #[test]
-    fn ld_b_sets_zero_flag_when_operand_is_zero() {
-        let cpu = run(&[LdA(1), LdB(0), Halt]);
-        assert!(cpu.zero, "wrong ZERO flag after `ld b, 0`");
-    }
-
-    #[test]
-    fn ld_b_clears_zero_flag_when_operand_is_not_zero() {
-        let cpu = run(&[LdA(0), LdB(5), Halt]);
-        assert!(!cpu.zero, "wrong ZERO flag after `ld b, 5`");
-    }
-
-    #[test]
-    fn add_adds_operand_to_a() {
-        let cpu = run(&[LdA(42), AddA(10), Halt]);
-        assert_eq!(cpu.a, 52, "wrong A after `add a, 10`");
-        assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC after run()");
-    }
-
-    #[test]
-    fn add_sets_zero_flag_when_a_wraps_to_zero() {
-        let cpu = run(&[LdA(255), AddA(1), Halt]);
-        assert!(cpu.zero, "wrong ZERO flag after 255 + 1");
-    }
-
-    #[test]
-    fn add_clears_zero_flag_when_a_is_not_zero() {
-        let cpu = run(&[LdA(0), AddA(5), Halt]);
-        assert!(!cpu.zero, "wrong ZERO flag after 0 + 5");
     }
 
     #[test]
@@ -272,38 +346,14 @@ mod tests {
     }
 
     #[test]
-    fn cmp_sets_zero_flag_if_operand_equal() {
-        let cpu = run(&[LdA(100), CmpA(100), Halt]);
-        assert!(cpu.zero, "wrong ZERO flag after `cmp a, 100`");
-    }
-
-    #[test]
-    fn cmp_clears_zero_flag_if_operand_not_equal() {
-        let cpu = run(&[LdA(100), CmpA(1), Halt]);
-        assert!(!cpu.zero, "wrong ZERO flag after `cmp a, 1`");
-    }
-
-    #[test]
-    fn zero_flag_is_set_if_accumulator_is_zero() {
-        let cpu = run(&[Inc(Reg::A), Dec(Reg::A), Halt]);
-        assert!(cpu.zero, "wrong ZERO flag");
-    }
-
-    #[test]
-    fn zero_flag_is_set_if_b_is_zero() {
-        let cpu = run(&[Inc(Reg::B), Dec(Reg::B), Halt]);
-        assert!(cpu.zero, "wrong ZERO flag after `dec b` to 0");
-    }
-
-    #[test]
     fn beq_does_not_take_branch_if_zero_flag_clear() {
-        let cpu = run(&[LdA(1), Beq(1), Halt, Halt]);
+        let cpu = run(&[Ld(Reg::A, 1), Beq(1), Halt, Halt]);
         assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC");
     }
 
     #[test]
     fn beq_takes_branch_if_zero_flag_set() {
-        let cpu = run(&[LdA(0), Beq(1), Halt, Halt]);
+        let cpu = run(&[Ld(Reg::A, 0), Beq(1), Halt, Halt]);
         assert_eq!(cpu.pc, PROGRAM_START + 6, "wrong PC");
     }
 }
