@@ -1,3 +1,4 @@
+use crate::register::Reg;
 use anyhow::{Context, Error, Result, anyhow, bail};
 use std::{fmt, str::FromStr};
 
@@ -18,10 +19,8 @@ const TRAP: u8 = 249;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instruction {
     Halt,
-    IncA,
-    IncB,
-    DecA,
-    DecB,
+    Inc(Reg),
+    Dec(Reg),
     LdA(u8),
     LdB(u8),
     AddA(u8),
@@ -44,10 +43,10 @@ impl Instruction {
 
         let instruction = match opcode {
             HALT => Self::Halt,
-            INC_A => Self::IncA,
-            INC_B => Self::IncB,
-            DEC_A => Self::DecA,
-            DEC_B => Self::DecB,
+            INC_A => Self::Inc(Reg::A),
+            INC_B => Self::Inc(Reg::B),
+            DEC_A => Self::Dec(Reg::A),
+            DEC_B => Self::Dec(Reg::B),
             LD_A => Self::LdA(operand()?),
             LD_B => Self::LdB(operand()?),
             ADD_A => Self::AddA(operand()?),
@@ -66,7 +65,7 @@ impl Instruction {
     pub fn encode(self, out: &mut Vec<u8>) {
         out.push(self.opcode());
         match self {
-            Self::Halt | Self::IncA | Self::IncB | Self::DecA | Self::DecB => {}
+            Self::Halt | Self::Inc(_) | Self::Dec(_) => {}
             Self::LdA(n)
             | Self::LdB(n)
             | Self::AddA(n)
@@ -81,10 +80,10 @@ impl Instruction {
     fn opcode(self) -> u8 {
         match self {
             Self::Halt => HALT,
-            Self::IncA => INC_A,
-            Self::IncB => INC_B,
-            Self::DecA => DEC_A,
-            Self::DecB => DEC_B,
+            Self::Inc(Reg::A) => INC_A,
+            Self::Inc(Reg::B) => INC_B,
+            Self::Dec(Reg::A) => DEC_A,
+            Self::Dec(Reg::B) => DEC_B,
             Self::LdA(_) => LD_A,
             Self::LdB(_) => LD_B,
             Self::AddA(_) => ADD_A,
@@ -101,10 +100,8 @@ impl fmt::Display for Instruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Halt => write!(f, "halt"),
-            Self::IncA => write!(f, "inc a"),
-            Self::IncB => write!(f, "inc b"),
-            Self::DecA => write!(f, "dec a"),
-            Self::DecB => write!(f, "dec b"),
+            Self::Inc(reg) => write!(f, "inc {reg}"),
+            Self::Dec(reg) => write!(f, "dec {reg}"),
             Self::LdA(operand) => write!(f, "ld a, {operand}"),
             Self::LdB(operand) => write!(f, "ld b, {operand}"),
             Self::AddA(operand) => write!(f, "add a, {operand}"),
@@ -132,10 +129,10 @@ impl FromStr for Instruction {
 
         let instruction = match (mnemonic, operands.as_slice()) {
             ("halt", []) => Self::Halt,
-            ("inc", ["a"]) => Self::IncA,
-            ("inc", ["b"]) => Self::IncB,
-            ("dec", ["a"]) => Self::DecA,
-            ("dec", ["b"]) => Self::DecB,
+            ("inc", ["a"]) => Self::Inc(Reg::A),
+            ("inc", ["b"]) => Self::Inc(Reg::B),
+            ("dec", ["a"]) => Self::Dec(Reg::A),
+            ("dec", ["b"]) => Self::Dec(Reg::B),
             ("ld", ["a", operand]) => Self::LdA(number(operand)?),
             ("ld", ["b", operand]) => Self::LdB(number(operand)?),
             ("add", ["a", operand]) => Self::AddA(number(operand)?),
@@ -216,10 +213,10 @@ mod tests {
     // opcode is missing from here.
     const ALL: [Instruction; 13] = [
         Halt,
-        IncA,
-        IncB,
-        DecA,
-        DecB,
+        Inc(Reg::A),
+        Inc(Reg::B),
+        Dec(Reg::A),
+        Dec(Reg::B),
         LdA(7),
         LdB(7),
         AddA(7),
@@ -256,10 +253,10 @@ mod tests {
     fn display_shows_assembly_syntax() {
         let cases = [
             (Halt, "halt"),
-            (IncA, "inc a"),
-            (IncB, "inc b"),
-            (DecA, "dec a"),
-            (DecB, "dec b"),
+            (Inc(Reg::A), "inc a"),
+            (Inc(Reg::B), "inc b"),
+            (Dec(Reg::A), "dec a"),
+            (Dec(Reg::B), "dec b"),
             (LdA(10), "ld a, 10"),
             (LdB(10), "ld b, 10"),
             (AddA(5), "add a, 5"),

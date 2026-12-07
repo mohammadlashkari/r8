@@ -1,5 +1,6 @@
 use crate::instruction::Instruction;
 use crate::memory::Memory;
+use crate::register::Reg;
 use anyhow::{Result, anyhow};
 
 /// Where `load_program` puts the program and starts PC.
@@ -45,13 +46,11 @@ impl Cpu {
         use Instruction::*;
         match instruction {
             Halt => self.halted = true,
-            IncA => self.set_a(self.a.wrapping_add(1)),
-            IncB => self.set_b(self.b.wrapping_add(1)),
-            DecA => self.set_a(self.a.wrapping_sub(1)),
-            DecB => self.set_b(self.b.wrapping_sub(1)),
-            LdA(operand) => self.set_a(operand),
-            LdB(operand) => self.set_b(operand),
-            AddA(operand) => self.set_a(self.a.wrapping_add(operand)),
+            Inc(reg) => self.set_register(reg, self.get_register(reg).wrapping_add(1)),
+            Dec(reg) => self.set_register(reg, self.get_register(reg).wrapping_sub(1)),
+            LdA(operand) => self.set_register(Reg::A, operand),
+            LdB(operand) => self.set_register(Reg::B, operand),
+            AddA(operand) => self.set_register(Reg::A, self.a.wrapping_add(operand)),
             CmpA(operand) => self.zero = self.a == operand,
             Jmp(addr) => self.pc = addr,
             Bra(displacement) => self.branch(displacement),
@@ -66,17 +65,21 @@ impl Cpu {
         }
     }
 
-    /// Every instruction that writes A goes through here, so the zero flag
-    /// can't fall out of step with A.
-    fn set_a(&mut self, value: u8) {
-        self.a = value;
+    /// Every instruction that writes a register goes through here, so the
+    /// zero flag can't fall out of step with it.
+    fn set_register(&mut self, reg: Reg, value: u8) {
+        match reg {
+            Reg::A => self.a = value,
+            Reg::B => self.b = value,
+        }
         self.zero = value == 0;
     }
 
-    /// Writing B updates the zero flag too, the same as `set_a`.
-    fn set_b(&mut self, value: u8) {
-        self.b = value;
-        self.zero = value == 0;
+    fn get_register(&self, reg: Reg) -> u8 {
+        match reg {
+            Reg::A => self.a,
+            Reg::B => self.b,
+        }
     }
 
     fn branch(&mut self, displacement: u8) {
@@ -126,49 +129,49 @@ mod tests {
 
     #[test]
     fn inc_instruction_increments_a() {
-        let cpu = run(&[IncA, Halt]);
+        let cpu = run(&[Inc(Reg::A), Halt]);
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
     }
 
     #[test]
     fn dec_instruction_decrements_a() {
-        let cpu = run(&[IncA, IncA, DecA, Halt]);
+        let cpu = run(&[Inc(Reg::A), Inc(Reg::A), Dec(Reg::A), Halt]);
         assert_eq!(cpu.a, 1, "wrong A after `dec a`");
     }
 
     #[test]
     fn a_wraps_around_from_255_to_0() {
-        let cpu = run(&[LdA(255), IncA, Halt]);
+        let cpu = run(&[LdA(255), Inc(Reg::A), Halt]);
         assert_eq!(cpu.a, 0, "wrong A after `inc a` past 255");
     }
 
     #[test]
     fn a_wraps_around_from_0_to_255() {
-        let cpu = run(&[DecA, Halt]);
+        let cpu = run(&[Dec(Reg::A), Halt]);
         assert_eq!(cpu.a, 255, "wrong A after `dec a` below 0");
     }
 
     #[test]
     fn inc_b_increments_b() {
-        let cpu = run(&[IncB, Halt]);
+        let cpu = run(&[Inc(Reg::B), Halt]);
         assert_eq!(cpu.b, 1, "wrong B after `inc b`");
     }
 
     #[test]
     fn dec_b_decrements_b() {
-        let cpu = run(&[IncB, IncB, DecB, Halt]);
+        let cpu = run(&[Inc(Reg::B), Inc(Reg::B), Dec(Reg::B), Halt]);
         assert_eq!(cpu.b, 1, "wrong B after `dec b`");
     }
 
     #[test]
     fn b_wraps_around_from_255_to_0() {
-        let cpu = run(&[LdB(255), IncB, Halt]);
+        let cpu = run(&[LdB(255), Inc(Reg::B), Halt]);
         assert_eq!(cpu.b, 0, "wrong B after `inc b` past 255");
     }
 
     #[test]
     fn b_wraps_around_from_0_to_255() {
-        let cpu = run(&[DecB, Halt]);
+        let cpu = run(&[Dec(Reg::B), Halt]);
         assert_eq!(cpu.b, 255, "wrong B after `dec b` below 0");
     }
 
@@ -184,7 +187,7 @@ mod tests {
 
     #[test]
     fn run_runs_until_halted() {
-        let cpu = run(&[IncA, Halt]);
+        let cpu = run(&[Inc(Reg::A), Halt]);
         assert_eq!(cpu.a, 1, "wrong A after `inc a`");
         assert_eq!(cpu.pc, PROGRAM_START + 2, "wrong PC after run()");
         assert!(cpu.halted, "CPU not halted after `halt`");
@@ -238,7 +241,7 @@ mod tests {
 
     #[test]
     fn illegal_opcode_is_an_error() {
-        let mut program = assemble(&[IncA]);
+        let mut program = assemble(&[Inc(Reg::A)]);
         program.push(99);
         let mut cpu = Cpu::default();
         let err = cpu.run_program(&program).unwrap_err();
@@ -251,7 +254,7 @@ mod tests {
 
     #[test]
     fn illegal_opcode_leaves_pc_on_it() {
-        let mut program = assemble(&[IncA]);
+        let mut program = assemble(&[Inc(Reg::A)]);
         program.push(99);
         let mut cpu = Cpu::default();
         cpu.run_program(&program).unwrap_err();
@@ -282,13 +285,13 @@ mod tests {
 
     #[test]
     fn zero_flag_is_set_if_accumulator_is_zero() {
-        let cpu = run(&[IncA, DecA, Halt]);
+        let cpu = run(&[Inc(Reg::A), Dec(Reg::A), Halt]);
         assert!(cpu.zero, "wrong ZERO flag");
     }
 
     #[test]
     fn zero_flag_is_set_if_b_is_zero() {
-        let cpu = run(&[IncB, DecB, Halt]);
+        let cpu = run(&[Inc(Reg::B), Dec(Reg::B), Halt]);
         assert!(cpu.zero, "wrong ZERO flag after `dec b` to 0");
     }
 
