@@ -2,21 +2,23 @@ use crate::register::Reg;
 use anyhow::{Context, Error, Result, anyhow, bail};
 use std::{fmt, str::FromStr};
 
-const HALT: u8 = 0;
-const LD_A: u8 = 16;
-const LD_B: u8 = 17;
-const INC_A: u8 = 48;
-const INC_B: u8 = 49;
-const DEC_A: u8 = 64;
-const DEC_B: u8 = 65;
-const ADD_A: u8 = 80;
-const ADD_B: u8 = 81;
-const CMP_A: u8 = 112;
-const CMP_B: u8 = 113;
-const BRA: u8 = 240;
-const BEQ: u8 = 241;
-const JMP: u8 = 247;
-const TRAP: u8 = 249;
+// Register instructions: the high nibble is the kind, the low nibble the
+// register (`u8::from(Reg)`). Each constant is the kind with register 0.
+const LD: u8 = 0x10;
+const INC: u8 = 0x30;
+const DEC: u8 = 0x40;
+const ADD: u8 = 0x50;
+const CMP: u8 = 0x70;
+
+const KIND_MASK: u8 = 0b1111_0000;
+const REG_MASK: u8 = 0b0000_1111;
+
+// Whole-byte opcodes: the low nibble picks the instruction, not a register.
+const HALT: u8 = 0x00;
+const BRA: u8 = 0xF0;
+const BEQ: u8 = 0xF1;
+const JMP: u8 = 0xF7;
+const TRAP: u8 = 0xF9;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instruction {
@@ -44,21 +46,26 @@ impl Instruction {
 
         let instruction = match opcode {
             HALT => Self::Halt,
-            INC_A => Self::Inc(Reg::A),
-            INC_B => Self::Inc(Reg::B),
-            DEC_A => Self::Dec(Reg::A),
-            DEC_B => Self::Dec(Reg::B),
-            LD_A => Self::Ld(Reg::A, operand()?),
-            LD_B => Self::Ld(Reg::B, operand()?),
-            ADD_A => Self::Add(Reg::A, operand()?),
-            ADD_B => Self::Add(Reg::B, operand()?),
-            CMP_A => Self::Cmp(Reg::A, operand()?),
-            CMP_B => Self::Cmp(Reg::B, operand()?),
             JMP => Self::Jmp(u16::from_le_bytes([operand()?, operand()?])),
             BRA => Self::Bra(operand()?),
             BEQ => Self::Beq(operand()?),
             TRAP => Self::Trap(operand()?),
-            _ => bail!("illegal opcode {opcode}"),
+            // Anything else should be a register instruction: the high
+            // nibble is its kind, the low nibble its register.
+            _ => {
+                let kind = opcode & KIND_MASK;
+                // `ok()`, not `?`: a bad register makes the whole opcode
+                // illegal, so it falls through to the same error below.
+                let reg = Reg::try_from(opcode & REG_MASK).ok();
+                match (kind, reg) {
+                    (INC, Some(reg)) => Self::Inc(reg),
+                    (DEC, Some(reg)) => Self::Dec(reg),
+                    (LD, Some(reg)) => Self::Ld(reg, operand()?),
+                    (ADD, Some(reg)) => Self::Add(reg, operand()?),
+                    (CMP, Some(reg)) => Self::Cmp(reg, operand()?),
+                    _ => bail!("illegal opcode {opcode}"),
+                }
+            }
         };
 
         Ok(instruction)
@@ -82,16 +89,11 @@ impl Instruction {
     fn opcode(self) -> u8 {
         match self {
             Self::Halt => HALT,
-            Self::Inc(Reg::A) => INC_A,
-            Self::Inc(Reg::B) => INC_B,
-            Self::Dec(Reg::A) => DEC_A,
-            Self::Dec(Reg::B) => DEC_B,
-            Self::Ld(Reg::A, _) => LD_A,
-            Self::Ld(Reg::B, _) => LD_B,
-            Self::Add(Reg::A, _) => ADD_A,
-            Self::Add(Reg::B, _) => ADD_B,
-            Self::Cmp(Reg::A, _) => CMP_A,
-            Self::Cmp(Reg::B, _) => CMP_B,
+            Self::Inc(reg) => INC | u8::from(reg),
+            Self::Dec(reg) => DEC | u8::from(reg),
+            Self::Ld(reg, _) => LD | u8::from(reg),
+            Self::Add(reg, _) => ADD | u8::from(reg),
+            Self::Cmp(reg, _) => CMP | u8::from(reg),
             Self::Jmp(_) => JMP,
             Self::Bra(_) => BRA,
             Self::Beq(_) => BEQ,
@@ -229,6 +231,16 @@ mod tests {
         Trap(7),
     ];
 
+    /// Never called. Its match has no `_` arm, so a new `Instruction`
+    /// variant breaks the build here, as a reminder to add it to `ALL`.
+    #[allow(dead_code)]
+    fn all_needs_updating(instruction: Instruction) {
+        match instruction {
+            Halt | Inc(_) | Dec(_) | Ld(..) | Add(..) | Cmp(..) | Jmp(_) | Bra(_) | Beq(_)
+            | Trap(_) => {}
+        }
+    }
+
     #[test]
     fn decode_reverses_encode() {
         let mut bytes = assemble(&ALL).into_iter();
@@ -277,10 +289,11 @@ mod tests {
 
     #[test]
     fn decode_rejects_invalid_code() {
-        let cases: [(&[u8], &str); 4] = [
+        let cases: [(&[u8], &str); 5] = [
             (&[], "no opcode to decode"),
             (&[99], "illegal opcode 99"),
-            (&[LD_A], "missing operand for opcode 16"),
+            (&[LD | 2], "illegal opcode 18"), // a real kind, but no register 2
+            (&[LD], "missing operand for opcode 16"),
             (&[JMP, 1], "missing operand for opcode 247"),
         ];
         for (code, want) in cases {
@@ -292,7 +305,7 @@ mod tests {
     #[test]
     fn disassemble_lists_every_instruction() {
         let mut program = assemble(&[Ld(Reg::A, 10), Jmp(258), Halt]);
-        program.extend([99, LD_A]); // illegal opcode, then `ld a` with no operand
+        program.extend([99, LD]); // illegal opcode, then `ld a` with no operand
         let want = "\
 ld a, 10        ; 00256
 jmp 258         ; 00258

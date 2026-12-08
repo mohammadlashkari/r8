@@ -7,7 +7,7 @@ An 8-bit CPU emulator based on the book
 
 - Two 8-bit registers: the accumulator `A`, and `B`
 - A zero flag, `Z`, set when an instruction leaves `A` or `B` at zero, or when
-- `cmp` finds the register equal to its operand
+  `cmp` finds the register equal to its operand
 - A 16-bit program counter, `PC`
 - 64 KiB of memory
 - Arithmetic wraps around: `255 + 1` gives `0`, `0 - 1` gives `255`
@@ -15,23 +15,28 @@ An 8-bit CPU emulator based on the book
 
 ## Instructions
 
-| Opcode | Instruction | Operation                                           |
-|-------:|-------------|-----------------------------------------------------|
-|      0 | `halt`      | Stop the CPU                                        |
-|     16 | `ld a, n`   | Load the next byte into `A`                         |
-|     17 | `ld b, n`   | Load the next byte into `B`                         |
-|     48 | `inc a`     | Add 1 to `A`                                        |
-|     49 | `inc b`     | Add 1 to `B`                                        |
-|     64 | `dec a`     | Subtract 1 from `A`                                 |
-|     65 | `dec b`     | Subtract 1 from `B`                                 |
-|     80 | `add a, n`  | Add the next byte to `A`                            |
-|     81 | `add b, n`  | Add the next byte to `B`                            |
-|    112 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged  |
-|    113 | `cmp b, n`  | Set `Z` if `B` equals the next byte; `B` unchanged  |
-|    240 | `bra d`     | Branch forward `d` bytes                            |
-|    241 | `beq d`     | Branch forward `d` bytes if `Z` is set              |
-|    247 | `jmp nn`    | Jump to address `nn` (next 2 bytes, little-endian)  |
-|    249 | `trap n`    | System call `n`; `trap 32` prints `A` as a character |
+Register instructions split the opcode in two: the high nibble is the
+instruction kind, the low nibble the register (`a` = 0, `b` = 1). So `inc b` is
+`0x31`: kind 3, register 1. `halt` and the opcodes from `0xF0` up are whole
+bytes: their low nibble picks the instruction, not a register.
+
+| Opcode | Hex  | Instruction | Operation                                            |
+|-------:|------|-------------|------------------------------------------------------|
+|      0 | 0x00 | `halt`      | Stop the CPU                                         |
+|     16 | 0x10 | `ld a, n`   | Load the next byte into `A`                          |
+|     17 | 0x11 | `ld b, n`   | Load the next byte into `B`                          |
+|     48 | 0x30 | `inc a`     | Add 1 to `A`                                         |
+|     49 | 0x31 | `inc b`     | Add 1 to `B`                                         |
+|     64 | 0x40 | `dec a`     | Subtract 1 from `A`                                  |
+|     65 | 0x41 | `dec b`     | Subtract 1 from `B`                                  |
+|     80 | 0x50 | `add a, n`  | Add the next byte to `A`                             |
+|     81 | 0x51 | `add b, n`  | Add the next byte to `B`                             |
+|    112 | 0x70 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged   |
+|    113 | 0x71 | `cmp b, n`  | Set `Z` if `B` equals the next byte; `B` unchanged   |
+|    240 | 0xF0 | `bra d`     | Branch forward `d` bytes                             |
+|    241 | 0xF1 | `beq d`     | Branch forward `d` bytes if `Z` is set               |
+|    247 | 0xF7 | `jmp nn`    | Jump to address `nn` (next 2 bytes, little-endian)   |
+|    249 | 0xF9 | `trap n`    | System call `n`; `trap 32` prints `A` as a character |
 
 
 ## Usage
