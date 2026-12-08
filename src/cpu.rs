@@ -60,6 +60,11 @@ impl Cpu {
                     self.branch(displacement);
                 }
             }
+            Bne(displacement) => {
+                if !self.zero {
+                    self.branch(displacement);
+                }
+            }
             Trap(TRAP_PRINT_CHAR) => print!("{}", char::from(self.a)),
             // No other trap codes are defined yet.
             Trap(_) => {}
@@ -83,8 +88,10 @@ impl Cpu {
         }
     }
 
-    fn branch(&mut self, displacement: u8) {
-        self.pc = self.pc.wrapping_add(u16::from(displacement));
+    /// Moves PC by `displacement`, counted from the next instruction: PC
+    /// already points there once the branch has decoded.
+    fn branch(&mut self, displacement: i8) {
+        self.pc = self.pc.wrapping_add_signed(i16::from(displacement));
     }
 
     /// Copies `program` to `PROGRAM_START` and points PC at it, ready to run.
@@ -355,5 +362,35 @@ mod tests {
     fn beq_takes_branch_if_zero_flag_set() {
         let cpu = run(&[Ld(Reg::A, 0), Beq(1), Halt, Halt]);
         assert_eq!(cpu.pc, PROGRAM_START + 6, "wrong PC");
+    }
+
+    #[test]
+    fn bne_does_not_take_branch_if_zero_flag_set() {
+        let cpu = run(&[Ld(Reg::A, 0), Bne(1), Halt, Halt]);
+        assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC");
+    }
+
+    #[test]
+    fn bne_takes_branch_if_zero_flag_clear() {
+        let cpu = run(&[Ld(Reg::A, 1), Bne(1), Halt, Halt]);
+        assert_eq!(cpu.pc, PROGRAM_START + 6, "wrong PC");
+    }
+
+    #[test]
+    fn negative_displacement_branches_backward() {
+        // Counts B down from 3. `bne -3` sits at 259-260, so PC is 261 when
+        // it branches, and 261 - 3 lands back on `dec b` at 258.
+        let cpu = run(&[Ld(Reg::B, 3), Dec(Reg::B), Bne(-3), Halt]);
+        assert_eq!(cpu.b, 0, "loop stopped before B reached 0");
+        assert_eq!(cpu.pc, PROGRAM_START + 6, "wrong PC after the loop");
+    }
+
+    #[test]
+    fn branch_wraps_around_below_address_0() {
+        // `bra -3` at 0-1 leaves PC at 2, and 2 - 3 wraps to 65_535.
+        let mut cpu = Cpu::default();
+        cpu.mem.load(0, &assemble(&[Bra(-3)])).unwrap();
+        cpu.step().unwrap();
+        assert_eq!(cpu.pc, 65_535, "wrong PC after branching below 0");
     }
 }

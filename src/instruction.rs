@@ -17,6 +17,7 @@ const REG_MASK: u8 = 0b0000_1111;
 const HALT: u8 = 0x00;
 const BRA: u8 = 0xF0;
 const BEQ: u8 = 0xF1;
+const BNE: u8 = 0xF2;
 const JMP: u8 = 0xF7;
 const TRAP: u8 = 0xF9;
 
@@ -29,8 +30,9 @@ pub enum Instruction {
     Add(Reg, u8),
     Cmp(Reg, u8),
     Jmp(u16),
-    Bra(u8),
-    Beq(u8),
+    Bra(i8),
+    Beq(i8),
+    Bne(i8),
     Trap(u8),
 }
 
@@ -47,8 +49,10 @@ impl Instruction {
         let instruction = match opcode {
             HALT => Self::Halt,
             JMP => Self::Jmp(u16::from_le_bytes([operand()?, operand()?])),
-            BRA => Self::Bra(operand()?),
-            BEQ => Self::Beq(operand()?),
+            // Branch displacements are signed bytes: 0xFE is -2.
+            BRA => Self::Bra(operand()?.cast_signed()),
+            BEQ => Self::Beq(operand()?.cast_signed()),
+            BNE => Self::Bne(operand()?.cast_signed()),
             TRAP => Self::Trap(operand()?),
             // Anything else should be a register instruction: the high
             // nibble is its kind, the low nibble its register.
@@ -76,12 +80,8 @@ impl Instruction {
         out.push(self.opcode());
         match self {
             Self::Halt | Self::Inc(_) | Self::Dec(_) => {}
-            Self::Ld(_, n)
-            | Self::Add(_, n)
-            | Self::Cmp(_, n)
-            | Self::Bra(n)
-            | Self::Beq(n)
-            | Self::Trap(n) => out.push(n),
+            Self::Ld(_, n) | Self::Add(_, n) | Self::Cmp(_, n) | Self::Trap(n) => out.push(n),
+            Self::Bra(n) | Self::Beq(n) | Self::Bne(n) => out.push(n.cast_unsigned()),
             Self::Jmp(addr) => out.extend(addr.to_le_bytes()),
         }
     }
@@ -97,6 +97,7 @@ impl Instruction {
             Self::Jmp(_) => JMP,
             Self::Bra(_) => BRA,
             Self::Beq(_) => BEQ,
+            Self::Bne(_) => BNE,
             Self::Trap(_) => TRAP,
         }
     }
@@ -114,6 +115,7 @@ impl fmt::Display for Instruction {
             Self::Jmp(addr) => write!(f, "jmp {addr}"),
             Self::Bra(displacement) => write!(f, "bra {displacement}"),
             Self::Beq(displacement) => write!(f, "beq {displacement}"),
+            Self::Bne(displacement) => write!(f, "bne {displacement}"),
             Self::Trap(operand) => write!(f, "trap {operand}"),
         }
     }
@@ -142,6 +144,7 @@ impl FromStr for Instruction {
             ("jmp", [addr]) => Self::Jmp(number(addr)?),
             ("bra", [displacement]) => Self::Bra(number(displacement)?),
             ("beq", [displacement]) => Self::Beq(number(displacement)?),
+            ("bne", [displacement]) => Self::Bne(number(displacement)?),
             ("trap", [operand]) => Self::Trap(number(operand)?),
             _ => bail!("unknown instruction {line:?}"),
         };
@@ -212,8 +215,9 @@ mod tests {
     use super::*;
 
     // One of each instruction. `all_lists_every_opcode` fails if a new
-    // opcode is missing from here.
-    const ALL: [Instruction; 15] = [
+    // opcode is missing from here. `Bne` goes backward, so the round-trip
+    // tests cover a negative displacement.
+    const ALL: [Instruction; 16] = [
         Halt,
         Inc(Reg::A),
         Inc(Reg::B),
@@ -228,6 +232,7 @@ mod tests {
         Jmp(0x1234),
         Bra(7),
         Beq(7),
+        Bne(-7),
         Trap(7),
     ];
 
@@ -237,7 +242,7 @@ mod tests {
     fn all_needs_updating(instruction: Instruction) {
         match instruction {
             Halt | Inc(_) | Dec(_) | Ld(..) | Add(..) | Cmp(..) | Jmp(_) | Bra(_) | Beq(_)
-            | Trap(_) => {}
+            | Bne(_) | Trap(_) => {}
         }
     }
 
@@ -280,6 +285,7 @@ mod tests {
             (Jmp(258), "jmp 258"),
             (Bra(10), "bra 10"),
             (Beq(4), "beq 4"),
+            (Bne(-2), "bne -2"),
             (Trap(32), "trap 32"),
         ];
         for (instruction, text) in cases {
@@ -359,6 +365,7 @@ halt            ; 00261
             ("halt 1", r#"unknown instruction "halt 1""#), // extra operand
             ("ld a, 256", r#"invalid number "256""#), // too big for a byte
             ("jmp 65536", r#"invalid number "65536""#), // past the last address
+            ("bra 128", r#"invalid number "128""#), // branches reach -128 to 127
         ];
         for (text, want) in cases {
             let err = text.parse::<Instruction>().unwrap_err();

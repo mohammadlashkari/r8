@@ -20,6 +20,9 @@ instruction kind, the low nibble the register (`a` = 0, `b` = 1). So `inc b` is
 `0x31`: kind 3, register 1. `halt` and the opcodes from `0xF0` up are whole
 bytes: their low nibble picks the instruction, not a register.
 
+Branch displacements are signed bytes, counted from the next instruction:
+`bne -3` jumps back 3 bytes from the byte after its operand.
+
 | Opcode | Hex  | Instruction | Operation                                            |
 |-------:|------|-------------|------------------------------------------------------|
 |      0 | 0x00 | `halt`      | Stop the CPU                                         |
@@ -33,8 +36,9 @@ bytes: their low nibble picks the instruction, not a register.
 |     81 | 0x51 | `add b, n`  | Add the next byte to `B`                             |
 |    112 | 0x70 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged   |
 |    113 | 0x71 | `cmp b, n`  | Set `Z` if `B` equals the next byte; `B` unchanged   |
-|    240 | 0xF0 | `bra d`     | Branch forward `d` bytes                             |
-|    241 | 0xF1 | `beq d`     | Branch forward `d` bytes if `Z` is set               |
+|    240 | 0xF0 | `bra d`     | Branch `d` bytes (-128 to 127)                       |
+|    241 | 0xF1 | `beq d`     | Branch `d` bytes if `Z` is set                       |
+|    242 | 0xF2 | `bne d`     | Branch `d` bytes if `Z` is clear                     |
 |    247 | 0xF7 | `jmp nn`    | Jump to address `nn` (next 2 bytes, little-endian)   |
 |    249 | 0xF9 | `trap n`    | System call `n`; `trap 32` prints `A` as a character |
 
