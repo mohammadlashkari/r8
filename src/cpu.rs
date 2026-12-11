@@ -51,9 +51,11 @@ impl Cpu {
             Dec(reg) => self.set_register(reg, self.get_register(reg).wrapping_sub(1)),
             Ld(reg, operand) => self.set_register(reg, operand),
             Add(reg, operand) => {
-                let (value, carry) = self.get_register(reg).overflowing_add(operand);
+                let (value, carry1) = self.get_register(reg).overflowing_add(operand);
+                let (value, carry2) = value.overflowing_add(u8::from(self.carry));
+
                 self.set_register(reg, value);
-                self.carry = carry;
+                self.carry = carry1 || carry2;
             }
             Cmp(reg, operand) => self.zero = self.get_register(reg) == operand,
             Jmp(addr) => self.pc = addr,
@@ -240,8 +242,44 @@ mod tests {
         for reg in REGISTERS {
             let cpu = run(&[Ld(reg, 0), Add(reg, 5), Halt]);
             assert!(!cpu.zero, "wrong ZERO flag after {reg:?} 0 + 5");
-            assert!(!cpu.carry, "wrong carry flag after {reg:?} 255 + 1");
+            assert!(!cpu.carry, "wrong carry flag after {reg:?} 0 + 5");
         }
+    }
+
+    #[test]
+    fn add_includes_carry() {
+        let mut cpu = Cpu::default();
+
+        // Carry clear going in: a plain 0 + 1, no carry out.
+        cpu.load_program(&assemble(&[Ld(Reg::A, 0x00), Add(Reg::A, 0x01), Halt]))
+            .unwrap();
+        cpu.run().unwrap();
+        assert_eq!(cpu.a, 1, "wrong A");
+        assert!(!cpu.carry, "carry not cleared");
+
+        // Carry set going in: it adds one more, then clears.
+        cpu.carry = true;
+        cpu.load_program(&assemble(&[Ld(Reg::A, 0x00), Add(Reg::A, 0x01), Halt]))
+            .unwrap();
+        cpu.run().unwrap();
+        assert_eq!(cpu.a, 2, "wrong A");
+        assert!(!cpu.carry, "carry not cleared");
+
+        // Operand overflows: 255 + 1 carries out.
+        cpu.load_program(&assemble(&[Ld(Reg::A, 0xFF), Add(Reg::A, 0x01), Halt]))
+            .unwrap();
+        cpu.carry = false;
+        cpu.run().unwrap();
+        assert_eq!(cpu.a, 0, "wrong A");
+        assert!(cpu.carry, "carry not set");
+
+        // Carry-in alone overflows: 255 + 0 + 1 carries out.
+        cpu.load_program(&assemble(&[Ld(Reg::A, 0xFF), Add(Reg::A, 0x00), Halt]))
+            .unwrap();
+        cpu.carry = true;
+        cpu.run().unwrap();
+        assert_eq!(cpu.a, 0, "wrong A");
+        assert!(cpu.carry, "carry not set");
     }
 
     #[test]
