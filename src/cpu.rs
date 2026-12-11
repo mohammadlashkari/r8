@@ -16,6 +16,7 @@ pub struct Cpu {
     pub mem: Memory,
     pub pc: u16,
     pub zero: bool,
+    pub carry: bool,
 }
 
 impl Cpu {
@@ -50,7 +51,9 @@ impl Cpu {
             Dec(reg) => self.set_register(reg, self.get_register(reg).wrapping_sub(1)),
             Ld(reg, operand) => self.set_register(reg, operand),
             Add(reg, operand) => {
-                self.set_register(reg, self.get_register(reg).wrapping_add(operand));
+                let (value, carry) = self.get_register(reg).overflowing_add(operand);
+                self.set_register(reg, value);
+                self.carry = carry;
             }
             Cmp(reg, operand) => self.zero = self.get_register(reg) == operand,
             Jmp(addr) => self.pc = addr,
@@ -126,6 +129,7 @@ mod tests {
         assert_eq!(cpu.b, 0, "wrong initial B");
         assert_eq!(cpu.pc, 0, "wrong initial PC");
         assert!(!cpu.zero, "wrong initial ZERO flag");
+        assert!(!cpu.carry, "wrong initial carry flag");
         assert!(!cpu.halted, "CPU starts halted");
         assert_eq!(cpu.mem.read(0), 0, "wrong memory contents");
     }
@@ -227,6 +231,7 @@ mod tests {
         for reg in REGISTERS {
             let cpu = run(&[Ld(reg, 255), Add(reg, 1), Halt]);
             assert!(cpu.zero, "wrong ZERO flag after {reg:?} 255 + 1");
+            assert!(cpu.carry, "wrong carry flag after {reg:?} 255 + 1");
         }
     }
 
@@ -235,6 +240,7 @@ mod tests {
         for reg in REGISTERS {
             let cpu = run(&[Ld(reg, 0), Add(reg, 5), Halt]);
             assert!(!cpu.zero, "wrong ZERO flag after {reg:?} 0 + 5");
+            assert!(!cpu.carry, "wrong carry flag after {reg:?} 255 + 1");
         }
     }
 

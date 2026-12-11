@@ -40,7 +40,7 @@ fn read_program(path: &str) -> Result<Vec<u8>> {
 /// Shows the CPU state and the next instruction, then waits for a command:
 /// `g` runs to the end, anything else runs one instruction.
 fn monitor(cpu: &mut Cpu) -> Result<()> {
-    println!("   PC   A   B Z | NEXT");
+    println!("   PC   A   B ZC | NEXT");
     let mut buf = String::new();
     loop {
         let next = match Instruction::decode(&mut cpu.mem.reader(cpu.pc)) {
@@ -48,11 +48,12 @@ fn monitor(cpu: &mut Cpu) -> Result<()> {
             Err(_) => format!("??? {}", cpu.mem.read(cpu.pc)),
         };
         print!(
-            "{:05} {:03} {:03} {} | {} >",
+            "{:05} {:03} {:03} {}{} | {} >",
             cpu.pc,
             cpu.a,
             cpu.b,
             u8::from(cpu.zero),
+            u8::from(cpu.carry),
             next,
         );
         io::stdout().flush()?;
