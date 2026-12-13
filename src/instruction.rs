@@ -15,6 +15,8 @@ const REG_MASK: u8 = 0b0000_1111;
 
 // Whole-byte opcodes: the low nibble picks the instruction, not a register.
 const HALT: u8 = 0x00;
+const SEC: u8 = 0x03;
+const CLC: u8 = 0x04;
 const BRA: u8 = 0xF0;
 const BEQ: u8 = 0xF1;
 const BNE: u8 = 0xF2;
@@ -24,6 +26,8 @@ const TRAP: u8 = 0xF9;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instruction {
     Halt,
+    Sec,
+    Clc,
     Inc(Reg),
     Dec(Reg),
     Ld(Reg, u8),
@@ -48,6 +52,8 @@ impl Instruction {
 
         let instruction = match opcode {
             HALT => Self::Halt,
+            SEC => Self::Sec,
+            CLC => Self::Clc,
             JMP => Self::Jmp(u16::from_le_bytes([operand()?, operand()?])),
             // Branch displacements are signed bytes: 0xFE is -2.
             BRA => Self::Bra(operand()?.cast_signed()),
@@ -79,7 +85,7 @@ impl Instruction {
     pub fn encode(self, out: &mut Vec<u8>) {
         out.push(self.opcode());
         match self {
-            Self::Halt | Self::Inc(_) | Self::Dec(_) => {}
+            Self::Halt | Self::Sec | Self::Clc | Self::Inc(_) | Self::Dec(_) => {}
             Self::Ld(_, n) | Self::Add(_, n) | Self::Cmp(_, n) | Self::Trap(n) => out.push(n),
             Self::Bra(n) | Self::Beq(n) | Self::Bne(n) => out.push(n.cast_unsigned()),
             Self::Jmp(addr) => out.extend(addr.to_le_bytes()),
@@ -89,6 +95,8 @@ impl Instruction {
     fn opcode(self) -> u8 {
         match self {
             Self::Halt => HALT,
+            Self::Sec => SEC,
+            Self::Clc => CLC,
             Self::Inc(reg) => INC | u8::from(reg),
             Self::Dec(reg) => DEC | u8::from(reg),
             Self::Ld(reg, _) => LD | u8::from(reg),
@@ -107,6 +115,8 @@ impl fmt::Display for Instruction {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Halt => write!(f, "halt"),
+            Self::Sec => write!(f, "sec"),
+            Self::Clc => write!(f, "clc"),
             Self::Inc(reg) => write!(f, "inc {reg}"),
             Self::Dec(reg) => write!(f, "dec {reg}"),
             Self::Ld(reg, operand) => write!(f, "ld {reg}, {operand}"),
@@ -136,6 +146,8 @@ impl FromStr for Instruction {
 
         let instruction = match (mnemonic, operands.as_slice()) {
             ("halt", []) => Self::Halt,
+            ("sec", []) => Self::Sec,
+            ("clc", []) => Self::Clc,
             ("inc", [reg]) => Self::Inc(reg.parse()?),
             ("dec", [reg]) => Self::Dec(reg.parse()?),
             ("ld", [reg, operand]) => Self::Ld(reg.parse()?, number(operand)?),
@@ -217,8 +229,10 @@ mod tests {
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here. `Bne` goes backward, so the round-trip
     // tests cover a negative displacement.
-    const ALL: [Instruction; 16] = [
+    const ALL: [Instruction; 18] = [
         Halt,
+        Sec,
+        Clc,
         Inc(Reg::A),
         Inc(Reg::B),
         Dec(Reg::A),
@@ -241,8 +255,8 @@ mod tests {
     #[allow(dead_code)]
     fn all_needs_updating(instruction: Instruction) {
         match instruction {
-            Halt | Inc(_) | Dec(_) | Ld(..) | Add(..) | Cmp(..) | Jmp(_) | Bra(_) | Beq(_)
-            | Bne(_) | Trap(_) => {}
+            Halt | Sec | Clc | Inc(_) | Dec(_) | Ld(..) | Add(..) | Cmp(..) | Jmp(_) | Bra(_)
+            | Beq(_) | Bne(_) | Trap(_) => {}
         }
     }
 
@@ -272,6 +286,8 @@ mod tests {
     fn display_shows_assembly_syntax() {
         let cases = [
             (Halt, "halt"),
+            (Sec, "sec"),
+            (Clc, "clc"),
             (Inc(Reg::A), "inc a"),
             (Inc(Reg::B), "inc b"),
             (Dec(Reg::A), "dec a"),

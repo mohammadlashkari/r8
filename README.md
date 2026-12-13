@@ -8,17 +8,23 @@ An 8-bit CPU emulator based on the book
 - Two 8-bit registers: the accumulator `A`, and `B`
 - A zero flag, `Z`, set when an instruction leaves `A` or `B` at zero, or when
   `cmp` finds the register equal to its operand
+- A carry flag, `C`, set when `add` carries out of bit 7, cleared when it
+  doesn't; `sec` and `clc` set and clear it directly. Starts clear
 - A 16-bit program counter, `PC`
 - 64 KiB of memory
-- Arithmetic wraps around: `255 + 1` gives `0`, `0 - 1` gives `255`
+- Arithmetic wraps around: `255 + 1` gives `0` (and sets `C`), `0 - 1` gives
+  `255`
 - Programs load at address 256
 
 ## Instructions
 
 Register instructions split the opcode in two: the high nibble is the
 instruction kind, the low nibble the register (`a` = 0, `b` = 1). So `inc b` is
-`0x31`: kind 3, register 1. `halt` and the opcodes from `0xF0` up are whole
-bytes: their low nibble picks the instruction, not a register.
+`0x31`: kind 3, register 1. `halt`, `sec`, `clc` and the opcodes from `0xF0`
+up are whole bytes: their low nibble picks the instruction, not a register.
+
+`add` includes the carry: it adds the operand plus 1 if `C` is set. Run `clc`
+before an `add` that should not include a leftover carry.
 
 Branch displacements are signed bytes, counted from the next instruction:
 `bne -3` jumps back 3 bytes from the byte after its operand.
@@ -26,14 +32,16 @@ Branch displacements are signed bytes, counted from the next instruction:
 | Opcode | Hex  | Instruction | Operation                                            |
 |-------:|------|-------------|------------------------------------------------------|
 |      0 | 0x00 | `halt`      | Stop the CPU                                         |
+|      3 | 0x03 | `sec`       | Set `C`                                              |
+|      4 | 0x04 | `clc`       | Clear `C`                                            |
 |     16 | 0x10 | `ld a, n`   | Load the next byte into `A`                          |
 |     17 | 0x11 | `ld b, n`   | Load the next byte into `B`                          |
 |     48 | 0x30 | `inc a`     | Add 1 to `A`                                         |
 |     49 | 0x31 | `inc b`     | Add 1 to `B`                                         |
 |     64 | 0x40 | `dec a`     | Subtract 1 from `A`                                  |
 |     65 | 0x41 | `dec b`     | Subtract 1 from `B`                                  |
-|     80 | 0x50 | `add a, n`  | Add the next byte to `A`                             |
-|     81 | 0x51 | `add b, n`  | Add the next byte to `B`                             |
+|     80 | 0x50 | `add a, n`  | Add the next byte and `C` to `A`; set `C` on carry   |
+|     81 | 0x51 | `add b, n`  | Add the next byte and `C` to `B`; set `C` on carry   |
 |    112 | 0x70 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged   |
 |    113 | 0x71 | `cmp b, n`  | Set `Z` if `B` equals the next byte; `B` unchanged   |
 |    240 | 0xF0 | `bra d`     | Branch `d` bytes (-128 to 127)                       |

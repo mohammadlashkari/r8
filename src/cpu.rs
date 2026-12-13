@@ -47,6 +47,8 @@ impl Cpu {
         use Instruction::*;
         match instruction {
             Halt => self.halted = true,
+            Sec => self.carry = true,
+            Clc => self.carry = false,
             Inc(reg) => self.set_register(reg, self.get_register(reg).wrapping_add(1)),
             Dec(reg) => self.set_register(reg, self.get_register(reg).wrapping_sub(1)),
             Ld(reg, operand) => self.set_register(reg, operand),
@@ -248,38 +250,42 @@ mod tests {
 
     #[test]
     fn add_includes_carry() {
-        let mut cpu = Cpu::default();
+        // Each program sets the carry it goes in with, so none depends on
+        // the CPU's starting state.
 
         // Carry clear going in: a plain 0 + 1, no carry out.
-        cpu.load_program(&assemble(&[Ld(Reg::A, 0x00), Add(Reg::A, 0x01), Halt]))
-            .unwrap();
-        cpu.run().unwrap();
-        assert_eq!(cpu.a, 1, "wrong A");
+        let cpu = run(&[Clc, Ld(Reg::A, 0), Add(Reg::A, 1), Halt]);
+        assert_eq!(cpu.a, 1, "wrong A after 0 + 1 with carry clear");
         assert!(!cpu.carry, "carry not cleared");
 
         // Carry set going in: it adds one more, then clears.
-        cpu.carry = true;
-        cpu.load_program(&assemble(&[Ld(Reg::A, 0x00), Add(Reg::A, 0x01), Halt]))
-            .unwrap();
-        cpu.run().unwrap();
-        assert_eq!(cpu.a, 2, "wrong A");
+        let cpu = run(&[Sec, Ld(Reg::A, 0), Add(Reg::A, 1), Halt]);
+        assert_eq!(cpu.a, 2, "wrong A after 0 + 1 with carry set");
         assert!(!cpu.carry, "carry not cleared");
 
         // Operand overflows: 255 + 1 carries out.
-        cpu.load_program(&assemble(&[Ld(Reg::A, 0xFF), Add(Reg::A, 0x01), Halt]))
-            .unwrap();
-        cpu.carry = false;
-        cpu.run().unwrap();
-        assert_eq!(cpu.a, 0, "wrong A");
+        let cpu = run(&[Clc, Ld(Reg::A, 255), Add(Reg::A, 1), Halt]);
+        assert_eq!(cpu.a, 0, "wrong A after 255 + 1 with carry clear");
         assert!(cpu.carry, "carry not set");
 
         // Carry-in alone overflows: 255 + 0 + 1 carries out.
-        cpu.load_program(&assemble(&[Ld(Reg::A, 0xFF), Add(Reg::A, 0x00), Halt]))
-            .unwrap();
-        cpu.carry = true;
-        cpu.run().unwrap();
-        assert_eq!(cpu.a, 0, "wrong A");
+        let cpu = run(&[Sec, Ld(Reg::A, 255), Add(Reg::A, 0), Halt]);
+        assert_eq!(cpu.a, 0, "wrong A after 255 + 0 with carry set");
         assert!(cpu.carry, "carry not set");
+    }
+
+    #[test]
+    fn sec_sets_carry_flag() {
+        let cpu = run(&[Sec, Halt]);
+        assert!(cpu.carry, "wrong carry flag after `sec`");
+    }
+
+    #[test]
+    fn clc_clears_carry_flag() {
+        // Carry starts clear, so `sec` first: without it, a `clc` that did
+        // nothing would still pass.
+        let cpu = run(&[Sec, Clc, Halt]);
+        assert!(!cpu.carry, "wrong carry flag after `clc`");
     }
 
     #[test]
