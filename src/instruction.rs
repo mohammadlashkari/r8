@@ -8,6 +8,7 @@ const LD: u8 = 0x10;
 const INC: u8 = 0x30;
 const DEC: u8 = 0x40;
 const ADD: u8 = 0x50;
+const SUB: u8 = 0x60;
 const CMP: u8 = 0x70;
 
 const KIND_MASK: u8 = 0b1111_0000;
@@ -32,6 +33,7 @@ pub enum Instruction {
     Dec(Reg),
     Ld(Reg, u8),
     Add(Reg, u8),
+    Sub(Reg, u8),
     Cmp(Reg, u8),
     Jmp(u16),
     Bra(i8),
@@ -72,6 +74,7 @@ impl Instruction {
                     (DEC, Some(reg)) => Self::Dec(reg),
                     (LD, Some(reg)) => Self::Ld(reg, operand()?),
                     (ADD, Some(reg)) => Self::Add(reg, operand()?),
+                    (SUB, Some(reg)) => Self::Sub(reg, operand()?),
                     (CMP, Some(reg)) => Self::Cmp(reg, operand()?),
                     _ => bail!("illegal opcode {opcode}"),
                 }
@@ -86,7 +89,11 @@ impl Instruction {
         out.push(self.opcode());
         match self {
             Self::Halt | Self::Sec | Self::Clc | Self::Inc(_) | Self::Dec(_) => {}
-            Self::Ld(_, n) | Self::Add(_, n) | Self::Cmp(_, n) | Self::Trap(n) => out.push(n),
+            Self::Ld(_, n)
+            | Self::Add(_, n)
+            | Self::Sub(_, n)
+            | Self::Cmp(_, n)
+            | Self::Trap(n) => out.push(n),
             Self::Bra(n) | Self::Beq(n) | Self::Bne(n) => out.push(n.cast_unsigned()),
             Self::Jmp(addr) => out.extend(addr.to_le_bytes()),
         }
@@ -101,6 +108,7 @@ impl Instruction {
             Self::Dec(reg) => DEC | u8::from(reg),
             Self::Ld(reg, _) => LD | u8::from(reg),
             Self::Add(reg, _) => ADD | u8::from(reg),
+            Self::Sub(reg, _) => SUB | u8::from(reg),
             Self::Cmp(reg, _) => CMP | u8::from(reg),
             Self::Jmp(_) => JMP,
             Self::Bra(_) => BRA,
@@ -121,6 +129,7 @@ impl fmt::Display for Instruction {
             Self::Dec(reg) => write!(f, "dec {reg}"),
             Self::Ld(reg, operand) => write!(f, "ld {reg}, {operand}"),
             Self::Add(reg, operand) => write!(f, "add {reg}, {operand}"),
+            Self::Sub(reg, operand) => write!(f, "sub {reg}, {operand}"),
             Self::Cmp(reg, operand) => write!(f, "cmp {reg}, {operand}"),
             Self::Jmp(addr) => write!(f, "jmp {addr}"),
             Self::Bra(displacement) => write!(f, "bra {displacement}"),
@@ -152,6 +161,7 @@ impl FromStr for Instruction {
             ("dec", [reg]) => Self::Dec(reg.parse()?),
             ("ld", [reg, operand]) => Self::Ld(reg.parse()?, number(operand)?),
             ("add", [reg, operand]) => Self::Add(reg.parse()?, number(operand)?),
+            ("sub", [reg, operand]) => Self::Sub(reg.parse()?, number(operand)?),
             ("cmp", [reg, operand]) => Self::Cmp(reg.parse()?, number(operand)?),
             ("jmp", [addr]) => Self::Jmp(number(addr)?),
             ("bra", [displacement]) => Self::Bra(number(displacement)?),
@@ -229,7 +239,7 @@ mod tests {
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here. `Bne` goes backward, so the round-trip
     // tests cover a negative displacement.
-    const ALL: [Instruction; 18] = [
+    const ALL: [Instruction; 20] = [
         Halt,
         Sec,
         Clc,
@@ -241,6 +251,8 @@ mod tests {
         Ld(Reg::B, 7),
         Add(Reg::A, 7),
         Add(Reg::B, 7),
+        Sub(Reg::A, 7),
+        Sub(Reg::B, 7),
         Cmp(Reg::A, 7),
         Cmp(Reg::B, 7),
         Jmp(0x1234),
@@ -255,8 +267,8 @@ mod tests {
     #[allow(dead_code)]
     fn all_needs_updating(instruction: Instruction) {
         match instruction {
-            Halt | Sec | Clc | Inc(_) | Dec(_) | Ld(..) | Add(..) | Cmp(..) | Jmp(_) | Bra(_)
-            | Beq(_) | Bne(_) | Trap(_) => {}
+            Halt | Sec | Clc | Inc(_) | Dec(_) | Ld(..) | Add(..) | Sub(..) | Cmp(..) | Jmp(_)
+            | Bra(_) | Beq(_) | Bne(_) | Trap(_) => {}
         }
     }
 
@@ -296,6 +308,8 @@ mod tests {
             (Ld(Reg::B, 10), "ld b, 10"),
             (Add(Reg::A, 5), "add a, 5"),
             (Add(Reg::B, 5), "add b, 5"),
+            (Sub(Reg::A, 5), "sub a, 5"),
+            (Sub(Reg::B, 5), "sub b, 5"),
             (Cmp(Reg::A, 1), "cmp a, 1"),
             (Cmp(Reg::B, 1), "cmp b, 1"),
             (Jmp(258), "jmp 258"),

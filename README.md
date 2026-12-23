@@ -9,7 +9,8 @@ An 8-bit CPU emulator based on the book
 - A zero flag, `Z`, set when an instruction leaves `A` or `B` at zero, or when
   `cmp` finds the register equal to its operand
 - A carry flag, `C`, set when `add` carries out of bit 7, cleared when it
-  doesn't; `sec` and `clc` set and clear it directly. Starts clear
+  doesn't. `sub` uses it as an inverted borrow: cleared when it borrows, set
+  when it doesn't. `sec` and `clc` set and clear it directly.
 - A 16-bit program counter, `PC`
 - 64 KiB of memory
 - Arithmetic wraps around: `255 + 1` gives `0` (and sets `C`), `0 - 1` gives
@@ -25,6 +26,9 @@ up are whole bytes: their low nibble picks the instruction, not a register.
 
 `add` includes the carry: it adds the operand plus 1 if `C` is set. Run `clc`
 before an `add` that should not include a leftover carry.
+
+`sub` includes the borrow: it subtracts the operand, plus 1 more if `C` is
+clear. Run `sec` before a `sub` that should not include a leftover borrow.
 
 Branch displacements are signed bytes, counted from the next instruction:
 `bne -3` jumps back 3 bytes from the byte after its operand.
@@ -42,6 +46,8 @@ Branch displacements are signed bytes, counted from the next instruction:
 |     65 | 0x41 | `dec b`     | Subtract 1 from `B`                                  |
 |     80 | 0x50 | `add a, n`  | Add the next byte and `C` to `A`; set `C` on carry   |
 |     81 | 0x51 | `add b, n`  | Add the next byte and `C` to `B`; set `C` on carry   |
+|     96 | 0x60 | `sub a, n`  | Subtract `n` and borrow from `A`; `C` = no borrow    |
+|     97 | 0x61 | `sub b, n`  | Subtract `n` and borrow from `B`; `C` = no borrow    |
 |    112 | 0x70 | `cmp a, n`  | Set `Z` if `A` equals the next byte; `A` unchanged   |
 |    113 | 0x71 | `cmp b, n`  | Set `Z` if `B` equals the next byte; `B` unchanged   |
 |    240 | 0xF0 | `bra d`     | Branch `d` bytes (-128 to 127)                       |

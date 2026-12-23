@@ -59,6 +59,14 @@ impl Cpu {
                 self.set_register(reg, value);
                 self.carry = carry1 || carry2;
             }
+
+            Sub(reg, operand) => {
+                let (value, borrow1) = self.get_register(reg).overflowing_sub(operand);
+                let (value, borrow2) = value.overflowing_sub(u8::from(!self.carry));
+                self.set_register(reg, value);
+                self.carry = !(borrow1 || borrow2);
+            }
+
             Cmp(reg, operand) => self.zero = self.get_register(reg) == operand,
             Jmp(addr) => self.pc = addr,
             Bra(displacement) => self.branch(displacement),
@@ -275,6 +283,57 @@ mod tests {
     }
 
     #[test]
+    fn sub_subtracts_operand_from_register() {
+        for reg in REGISTERS {
+            let cpu = run(&[Sec, Ld(reg, 42), Sub(reg, 10), Halt]);
+            assert_eq!(
+                cpu.get_register(reg),
+                32,
+                "wrong {reg:?} after `sub {reg}, 10`"
+            );
+            assert!(!cpu.zero, "wrong ZERO flag after {reg:?} 42 - 10");
+            assert!(cpu.carry, "wrong carry flag after {reg:?} 42 - 10");
+            assert_eq!(cpu.pc, PROGRAM_START + 6, "wrong PC after `sub {reg}, 10`");
+        }
+    }
+
+    #[test]
+    fn sub_sets_zero_flag_when_result_is_zero() {
+        for reg in REGISTERS {
+            let cpu = run(&[Sec, Ld(reg, 5), Sub(reg, 5), Halt]);
+            assert!(cpu.zero, "wrong ZERO flag after {reg:?} 5 - 5");
+            assert!(cpu.carry, "wrong carry flag after {reg:?} 5 - 5");
+        }
+    }
+
+    #[test]
+    fn sub_includes_borrow() {
+        // Carry is an inverted borrow: clear going in subtracts one more,
+        // and clear coming out means the subtraction borrowed.
+
+        // Carry clear going in: 5 - 1 - 1, no borrow out.
+        let cpu = run(&[Clc, Ld(Reg::A, 5), Sub(Reg::A, 1), Halt]);
+        assert_eq!(cpu.a, 3, "wrong A after 5 - 1 with carry clear");
+        assert!(cpu.carry, "carry not set");
+
+        // Operand borrows: 0 - 1 - 1 wraps around.
+        let cpu = run(&[Clc, Ld(Reg::B, 0), Sub(Reg::B, 1), Halt]);
+        assert_eq!(cpu.b, 254, "wrong B after 0 - 1 with carry clear");
+        assert!(!cpu.carry, "carry not cleared");
+
+        // Operand borrows with no borrow going in: a plain 5 - 10. Carry
+        // starts set, so this fails if `sub` never clears it.
+        let cpu = run(&[Sec, Ld(Reg::A, 5), Sub(Reg::A, 10), Halt]);
+        assert_eq!(cpu.a, 251, "wrong A after 5 - 10 with carry set");
+        assert!(!cpu.carry, "carry not cleared");
+
+        // Borrow-in alone borrows: 5 - 5 - 1 wraps around.
+        let cpu = run(&[Clc, Ld(Reg::A, 5), Sub(Reg::A, 5), Halt]);
+        assert_eq!(cpu.a, 255, "wrong A after 5 - 5 with carry clear");
+        assert!(!cpu.carry, "carry not cleared");
+    }
+
+    #[test]
     fn sec_sets_carry_flag() {
         let cpu = run(&[Sec, Halt]);
         assert!(cpu.carry, "wrong carry flag after `sec`");
@@ -330,6 +389,7 @@ mod tests {
                 Inc(reg),
                 Dec(reg),
                 Add(reg, 1),
+                Sub(reg, 1),
                 Cmp(reg, 0),
                 Halt,
             ]);
