@@ -67,7 +67,11 @@ impl Cpu {
                 self.carry = !(borrow1 || borrow2);
             }
 
-            Cmp(reg, operand) => self.zero = self.get_register(reg) == operand,
+            Cmp(reg, operand) => {
+                let (value, borrow) = self.get_register(reg).overflowing_sub(operand);
+                self.update_zero(value);
+                self.carry = !borrow;
+            }
             Jmp(addr) => self.pc = addr,
             Bra(displacement) => self.branch(displacement),
             Beq(displacement) => {
@@ -93,7 +97,7 @@ impl Cpu {
             Reg::A => self.a = value,
             Reg::B => self.b = value,
         }
-        self.zero = value == 0;
+        self.update_zero(value);
     }
 
     fn get_register(&self, reg: Reg) -> u8 {
@@ -101,6 +105,10 @@ impl Cpu {
             Reg::A => self.a,
             Reg::B => self.b,
         }
+    }
+
+    fn update_zero(&mut self, value: u8) {
+        self.zero = value == 0;
     }
 
     /// Moves PC by `displacement`, counted from the next instruction: PC
@@ -370,6 +378,22 @@ mod tests {
         for reg in REGISTERS {
             let cpu = run(&[Ld(reg, 7), Cmp(reg, 1), Halt]);
             assert_eq!(cpu.get_register(reg), 7, "`cmp {reg}` changed {reg:?}");
+        }
+    }
+
+    #[test]
+    fn cmp_updates_carry_flag() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 1), Cmp(reg, 0), Halt]);
+            assert!(cpu.carry, "carry not set after `cmp {reg}, 0`");
+
+            let cpu = run(&[Ld(reg, 1), Cmp(reg, 1), Halt]);
+            assert!(cpu.carry, "carry not set after `cmp {reg}, 1`");
+
+            // Carry starts clear, so `sec` first: without it, a `cmp` that
+            // never cleared carry would still pass.
+            let cpu = run(&[Sec, Ld(reg, 0), Cmp(reg, 1), Halt]);
+            assert!(!cpu.carry, "carry not cleared after `cmp {reg}, 1`");
         }
     }
 
