@@ -72,6 +72,10 @@ impl Cpu {
                 self.update_zero(value);
                 self.carry = !borrow;
             }
+            And(reg, operand) => {
+                let value = self.get_register(reg) & operand;
+                self.set_register(reg, value);
+            }
             Jmp(addr) => self.pc = addr,
             Bra(displacement) => self.branch(displacement),
             Beq(displacement) => {
@@ -404,6 +408,31 @@ mod tests {
             // never cleared carry would still pass.
             let cpu = run(&[Sec, Ld(reg, 0), Cmp(reg, 1), Halt]);
             assert!(!cpu.carry, "carry not cleared after `cmp {reg}, 1`");
+        }
+    }
+
+    #[test]
+    fn and_keeps_bits_set_in_both() {
+        for reg in REGISTERS {
+            let cpu = run(&[Ld(reg, 0b1100), And(reg, 0b1010), Halt]);
+            assert_eq!(cpu.get_register(reg), 0b1000, "wrong {reg:?}");
+            assert!(!cpu.zero, "zero flag not cleared");
+
+            // No bits in common: the result is 0, so Z is set.
+            let cpu = run(&[Ld(reg, 0b1100), And(reg, 0b0011), Halt]);
+            assert_eq!(cpu.get_register(reg), 0, "wrong {reg:?}");
+            assert!(cpu.zero, "zero flag not set");
+        }
+    }
+
+    #[test]
+    fn and_leaves_carry_flag_unchanged() {
+        for reg in REGISTERS {
+            let cpu = run(&[Sec, Ld(reg, 1), And(reg, 1), Halt]);
+            assert!(cpu.carry, "carry changed by `and {reg}, 1`");
+
+            let cpu = run(&[Clc, Ld(reg, 1), And(reg, 1), Halt]);
+            assert!(!cpu.carry, "carry changed by `and {reg}, 1`");
         }
     }
 

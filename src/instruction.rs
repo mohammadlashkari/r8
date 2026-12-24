@@ -10,6 +10,7 @@ const DEC: u8 = 0x40;
 const ADD: u8 = 0x50;
 const SUB: u8 = 0x60;
 const CMP: u8 = 0x70;
+const AND: u8 = 0x80;
 
 const KIND_MASK: u8 = 0b1111_0000;
 const REG_MASK: u8 = 0b0000_1111;
@@ -37,6 +38,7 @@ pub enum Instruction {
     Add(Reg, u8),
     Sub(Reg, u8),
     Cmp(Reg, u8),
+    And(Reg, u8),
     Jmp(u16),
     Bra(i8),
     Beq(i8),
@@ -82,6 +84,7 @@ impl Instruction {
                     (ADD, Some(reg)) => Self::Add(reg, operand()?),
                     (SUB, Some(reg)) => Self::Sub(reg, operand()?),
                     (CMP, Some(reg)) => Self::Cmp(reg, operand()?),
+                    (AND, Some(reg)) => Self::And(reg, operand()?),
                     _ => bail!("illegal opcode {opcode}"),
                 }
             }
@@ -99,6 +102,7 @@ impl Instruction {
             | Self::Add(_, n)
             | Self::Sub(_, n)
             | Self::Cmp(_, n)
+            | Self::And(_, n)
             | Self::Trap(n) => out.push(n),
             Self::Bra(n) | Self::Beq(n) | Self::Bne(n) | Self::Bcs(n) | Self::Bcc(n) => {
                 out.push(n.cast_unsigned())
@@ -118,6 +122,7 @@ impl Instruction {
             Self::Add(reg, _) => ADD | u8::from(reg),
             Self::Sub(reg, _) => SUB | u8::from(reg),
             Self::Cmp(reg, _) => CMP | u8::from(reg),
+            Self::And(reg, _) => AND | u8::from(reg),
             Self::Jmp(_) => JMP,
             Self::Bra(_) => BRA,
             Self::Beq(_) => BEQ,
@@ -141,6 +146,7 @@ impl fmt::Display for Instruction {
             Self::Add(reg, operand) => write!(f, "add {reg}, {operand}"),
             Self::Sub(reg, operand) => write!(f, "sub {reg}, {operand}"),
             Self::Cmp(reg, operand) => write!(f, "cmp {reg}, {operand}"),
+            Self::And(reg, operand) => write!(f, "and {reg}, {operand}"),
             Self::Jmp(addr) => write!(f, "jmp {addr}"),
             Self::Bra(displacement) => write!(f, "bra {displacement}"),
             Self::Beq(displacement) => write!(f, "beq {displacement}"),
@@ -175,6 +181,7 @@ impl FromStr for Instruction {
             ("add", [reg, operand]) => Self::Add(reg.parse()?, number(operand)?),
             ("sub", [reg, operand]) => Self::Sub(reg.parse()?, number(operand)?),
             ("cmp", [reg, operand]) => Self::Cmp(reg.parse()?, number(operand)?),
+            ("and", [reg, operand]) => Self::And(reg.parse()?, number(operand)?),
             ("jmp", [addr]) => Self::Jmp(number(addr)?),
             ("bra", [displacement]) => Self::Bra(number(displacement)?),
             ("beq", [displacement]) => Self::Beq(number(displacement)?),
@@ -253,7 +260,7 @@ mod tests {
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here. `Bne` goes backward, so the round-trip
     // tests cover a negative displacement.
-    const ALL: [Instruction; 22] = [
+    const ALL: [Instruction; 24] = [
         Halt,
         Sec,
         Clc,
@@ -269,6 +276,8 @@ mod tests {
         Sub(Reg::B, 7),
         Cmp(Reg::A, 7),
         Cmp(Reg::B, 7),
+        And(Reg::A, 7),
+        And(Reg::B, 7),
         Jmp(0x1234),
         Bra(7),
         Beq(7),
@@ -283,8 +292,8 @@ mod tests {
     #[allow(dead_code)]
     fn all_needs_updating(instruction: Instruction) {
         match instruction {
-            Halt | Sec | Clc | Inc(_) | Dec(_) | Ld(..) | Add(..) | Sub(..) | Cmp(..) | Jmp(_)
-            | Bra(_) | Beq(_) | Bne(_) | Bcs(_) | Bcc(_) | Trap(_) => {}
+            Halt | Sec | Clc | Inc(_) | Dec(_) | Ld(..) | Add(..) | Sub(..) | Cmp(..) | And(..)
+            | Jmp(_) | Bra(_) | Beq(_) | Bne(_) | Bcs(_) | Bcc(_) | Trap(_) => {}
         }
     }
 
@@ -328,6 +337,8 @@ mod tests {
             (Sub(Reg::B, 5), "sub b, 5"),
             (Cmp(Reg::A, 1), "cmp a, 1"),
             (Cmp(Reg::B, 1), "cmp b, 1"),
+            (And(Reg::A, 5), "and a, 5"),
+            (And(Reg::B, 5), "and b, 5"),
             (Jmp(258), "jmp 258"),
             (Bra(10), "bra 10"),
             (Beq(4), "beq 4"),

@@ -53,6 +53,8 @@ Branch displacements are signed bytes, counted from the next instruction:
 |     97 | 0x61 | `sub b, n`  | Subtract `n` and borrow from `B`; `C` = no borrow    |
 |    112 | 0x70 | `cmp a, n`  | Set `Z` if `A` = `n`, `C` if `A` >= `n`; `A` kept    |
 |    113 | 0x71 | `cmp b, n`  | Set `Z` if `B` = `n`, `C` if `B` >= `n`; `B` kept    |
+|    128 | 0x80 | `and a, n`  | Bitwise AND `A` with the next byte; `C` unchanged    |
+|    129 | 0x81 | `and b, n`  | Bitwise AND `B` with the next byte; `C` unchanged    |
 |    240 | 0xF0 | `bra d`     | Branch `d` bytes (-128 to 127)                       |
 |    241 | 0xF1 | `beq d`     | Branch `d` bytes if `Z` is set                       |
 |    242 | 0xF2 | `bne d`     | Branch `d` bytes if `Z` is clear                     |
