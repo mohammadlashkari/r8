@@ -56,6 +56,8 @@ Branch displacements are signed bytes, counted from the next instruction:
 |    240 | 0xF0 | `bra d`     | Branch `d` bytes (-128 to 127)                       |
 |    241 | 0xF1 | `beq d`     | Branch `d` bytes if `Z` is set                       |
 |    242 | 0xF2 | `bne d`     | Branch `d` bytes if `Z` is clear                     |
+|    243 | 0xF3 | `bcs d`     | Branch `d` bytes if `C` is set                       |
+|    244 | 0xF4 | `bcc d`     | Branch `d` bytes if `C` is clear                     |
 |    247 | 0xF7 | `jmp nn`    | Jump to address `nn` (next 2 bytes, little-endian)   |
 |    249 | 0xF9 | `trap n`    | System call `n`; `trap 32` prints `A` as a character |
 

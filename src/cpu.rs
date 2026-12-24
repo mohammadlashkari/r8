@@ -84,6 +84,16 @@ impl Cpu {
                     self.branch(displacement);
                 }
             }
+            Bcs(displacement) => {
+                if self.carry {
+                    self.branch(displacement);
+                }
+            }
+            Bcc(displacement) => {
+                if !self.carry {
+                    self.branch(displacement);
+                }
+            }
             Trap(TRAP_PRINT_CHAR) => print!("{}", char::from(self.a)),
             // No other trap codes are defined yet.
             Trap(_) => {}
@@ -508,6 +518,30 @@ mod tests {
     fn bne_takes_branch_if_zero_flag_clear() {
         let cpu = run(&[Ld(Reg::A, 1), Bne(1), Halt, Halt]);
         assert_eq!(cpu.pc, PROGRAM_START + 6, "wrong PC");
+    }
+
+    #[test]
+    fn bcs_does_not_take_branch_if_carry_flag_clear() {
+        let cpu = run(&[Clc, Bcs(1), Halt, Halt]);
+        assert_eq!(cpu.pc, PROGRAM_START + 4, "wrong PC");
+    }
+
+    #[test]
+    fn bcs_takes_branch_if_carry_flag_set() {
+        let cpu = run(&[Sec, Bcs(1), Halt, Halt]);
+        assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC");
+    }
+
+    #[test]
+    fn bcc_does_not_take_branch_if_carry_flag_set() {
+        let cpu = run(&[Sec, Bcc(1), Halt, Halt]);
+        assert_eq!(cpu.pc, PROGRAM_START + 4, "wrong PC");
+    }
+
+    #[test]
+    fn bcc_takes_branch_if_carry_flag_clear() {
+        let cpu = run(&[Clc, Bcc(1), Halt, Halt]);
+        assert_eq!(cpu.pc, PROGRAM_START + 5, "wrong PC");
     }
 
     #[test]

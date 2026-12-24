@@ -21,6 +21,8 @@ const CLC: u8 = 0x04;
 const BRA: u8 = 0xF0;
 const BEQ: u8 = 0xF1;
 const BNE: u8 = 0xF2;
+const BCS: u8 = 0xF3;
+const BCC: u8 = 0xF4;
 const JMP: u8 = 0xF7;
 const TRAP: u8 = 0xF9;
 
@@ -39,6 +41,8 @@ pub enum Instruction {
     Bra(i8),
     Beq(i8),
     Bne(i8),
+    Bcs(i8),
+    Bcc(i8),
     Trap(u8),
 }
 
@@ -61,6 +65,8 @@ impl Instruction {
             BRA => Self::Bra(operand()?.cast_signed()),
             BEQ => Self::Beq(operand()?.cast_signed()),
             BNE => Self::Bne(operand()?.cast_signed()),
+            BCS => Self::Bcs(operand()?.cast_signed()),
+            BCC => Self::Bcc(operand()?.cast_signed()),
             TRAP => Self::Trap(operand()?),
             // Anything else should be a register instruction: the high
             // nibble is its kind, the low nibble its register.
@@ -94,7 +100,9 @@ impl Instruction {
             | Self::Sub(_, n)
             | Self::Cmp(_, n)
             | Self::Trap(n) => out.push(n),
-            Self::Bra(n) | Self::Beq(n) | Self::Bne(n) => out.push(n.cast_unsigned()),
+            Self::Bra(n) | Self::Beq(n) | Self::Bne(n) | Self::Bcs(n) | Self::Bcc(n) => {
+                out.push(n.cast_unsigned())
+            }
             Self::Jmp(addr) => out.extend(addr.to_le_bytes()),
         }
     }
@@ -114,6 +122,8 @@ impl Instruction {
             Self::Bra(_) => BRA,
             Self::Beq(_) => BEQ,
             Self::Bne(_) => BNE,
+            Self::Bcs(_) => BCS,
+            Self::Bcc(_) => BCC,
             Self::Trap(_) => TRAP,
         }
     }
@@ -135,6 +145,8 @@ impl fmt::Display for Instruction {
             Self::Bra(displacement) => write!(f, "bra {displacement}"),
             Self::Beq(displacement) => write!(f, "beq {displacement}"),
             Self::Bne(displacement) => write!(f, "bne {displacement}"),
+            Self::Bcs(displacement) => write!(f, "bcs {displacement}"),
+            Self::Bcc(displacement) => write!(f, "bcc {displacement}"),
             Self::Trap(operand) => write!(f, "trap {operand}"),
         }
     }
@@ -167,6 +179,8 @@ impl FromStr for Instruction {
             ("bra", [displacement]) => Self::Bra(number(displacement)?),
             ("beq", [displacement]) => Self::Beq(number(displacement)?),
             ("bne", [displacement]) => Self::Bne(number(displacement)?),
+            ("bcs", [displacement]) => Self::Bcs(number(displacement)?),
+            ("bcc", [displacement]) => Self::Bcc(number(displacement)?),
             ("trap", [operand]) => Self::Trap(number(operand)?),
             _ => bail!("unknown instruction {line:?}"),
         };
@@ -239,7 +253,7 @@ mod tests {
     // One of each instruction. `all_lists_every_opcode` fails if a new
     // opcode is missing from here. `Bne` goes backward, so the round-trip
     // tests cover a negative displacement.
-    const ALL: [Instruction; 20] = [
+    const ALL: [Instruction; 22] = [
         Halt,
         Sec,
         Clc,
@@ -259,6 +273,8 @@ mod tests {
         Bra(7),
         Beq(7),
         Bne(-7),
+        Bcs(7),
+        Bcc(7),
         Trap(7),
     ];
 
@@ -268,7 +284,7 @@ mod tests {
     fn all_needs_updating(instruction: Instruction) {
         match instruction {
             Halt | Sec | Clc | Inc(_) | Dec(_) | Ld(..) | Add(..) | Sub(..) | Cmp(..) | Jmp(_)
-            | Bra(_) | Beq(_) | Bne(_) | Trap(_) => {}
+            | Bra(_) | Beq(_) | Bne(_) | Bcs(_) | Bcc(_) | Trap(_) => {}
         }
     }
 
@@ -316,6 +332,8 @@ mod tests {
             (Bra(10), "bra 10"),
             (Beq(4), "beq 4"),
             (Bne(-2), "bne -2"),
+            (Bcs(4), "bcs 4"),
+            (Bcc(4), "bcc 4"),
             (Trap(32), "trap 32"),
         ];
         for (instruction, text) in cases {
